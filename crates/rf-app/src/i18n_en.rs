@@ -2300,6 +2300,11 @@ pub const EN: &[(&str, &str)] = &[
     ("Ekle", "Add"),
     ("Tüm dosyalar", "All files"),
     ("Vurgu rengi", "Accent color"),
+    ("Görev Görünümü düğmesi", "Task View button"),
+    (
+        "Başlat logosunun yanında Windows'un Görev Görünümü'nü (açık pencereler ve sanal masaüstleri) açan bir düğme durur. Bir daha tıklamak kapatır.",
+        "A button beside the Start logo opens Windows' Task View: the open windows and the virtual desktops. Another click closes it.",
+    ),
     ("Harici sürücülerin rengi", "External drive color"),
     ("Her zamanki", "Usual color"),
     ("Dahili sürücülerin rengi", "Internal drive color"),

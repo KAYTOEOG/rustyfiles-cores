@@ -3573,5 +3573,7 @@
  "4e4b4d03": "Cor normal",
  "5665cfc6": "Cor dos discos internos",
  "2cd8138f": "A cor da barra de espaço e do ícone dos discos do próprio computador. Os ícones do Windows continuam com as cores deles.",
- "b74eb696": "A cor da barra de espaço e do ícone de HDs, SSDs e pendrives USB. Os ícones do Windows continuam com as cores deles."
+ "b74eb696": "A cor da barra de espaço e do ícone de HDs, SSDs e pendrives USB. Os ícones do Windows continuam com as cores deles.",
+ "5b3998b2": "Botão da Visão de Tarefas",
+ "341ab734": "Um botão ao lado do logotipo do Iniciar abre a Visão de Tarefas do Windows: as janelas abertas e as áreas de trabalho virtuais. Outro clique fecha."
 }

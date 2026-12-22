@@ -32,6 +32,31 @@ pub const FIELD_GAP: f32 = 8.0;
 pub const SEARCH_TEXT_ROOM: f32 = SEARCH_W - 2.0 * FIELD_PAD_X - FIELD_ICON - FIELD_GAP;
 /// Where the search field's left edge is, from the island's left edge: the padding, the logo and the gap.
 pub const SEARCH_LEFT: f32 = SIDE_PAD + LOGO + LOGO_GAP;
+/// The Task View button beside the logo: as big as it, a little closer to it than the search is.
+pub const TASK_VIEW: f32 = LOGO;
+pub const TASK_VIEW_GAP: f32 = 4.0;
+
+/// Whether the Task View button is shown (`Settings::dock_task_view`), as the dock process runs it (set by the host, like the search's
+/// mode).
+static TASK_VIEW_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_task_view(on: bool) {
+    TASK_VIEW_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn task_view_on() -> bool {
+    TASK_VIEW_ON.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// What the Task View button adds after the logo, its gap with it; 0 while it is off. It stands only where the logo does.
+pub fn task_view_part() -> f32 {
+    if task_view_on() { TASK_VIEW_GAP + TASK_VIEW } else { 0.0 }
+}
+
+/// Where the search begins, from the island's edge, on an island with the logo.
+pub fn search_left() -> f32 {
+    SEARCH_LEFT + task_view_part()
+}
 /// Gap between the search field and the weather.
 pub const WEATHER_GAP: f32 = 12.0;
 /// The weather picture and the gap before the temperature.
@@ -83,7 +108,7 @@ pub fn left_width_with(search: Option<rf_win::dock::monitors::Search>, temp: Opt
         Some(Search::Button) => LOGO_GAP + SEARCH_BUTTON,
         None => 0.0,
     };
-    SIDE_PAD + LOGO + search_part + temp.map_or(0.0, |t| WEATHER_GAP + weather_width_lines(t, condition)) + SIDE_PAD
+    SIDE_PAD + LOGO + task_view_part() + search_part + temp.map_or(0.0, |t| WEATHER_GAP + weather_width_lines(t, condition)) + SIDE_PAD
 }
 
 /// The search setting as the dock process runs it (0 field, 1 icon, 2 hidden; set from the settings by the host).
@@ -381,7 +406,7 @@ pub fn secondary_lengths(vertical: bool, search: rf_win::dock::monitors::Search,
         return (left_width_secondary(search), right_width_secondary(clock_width, bell));
     }
     let button = if shown_search(search).is_some() { LOGO_GAP + SEARCH_BUTTON } else { 0.0 };
-    (2.0 * SIDE_PAD + LOGO + button, right_width_secondary(CLOCK_H, bell))
+    (2.0 * SIDE_PAD + LOGO + task_view_part() + button, right_width_secondary(CLOCK_H, bell))
 }
 
 // ---- the middle island

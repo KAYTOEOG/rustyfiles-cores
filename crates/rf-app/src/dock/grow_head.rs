@@ -122,7 +122,7 @@ pub fn layout_with_field(island: Rect, panel: Rect, grown: Rect, unit: f32, scal
     let content_top = HEAD_H + page::SECTION_GAP;
     let content_bottom = ((panel.bottom - grown.top) as f32 / s).max(content_top);
     let field_h = plan::SEARCH_H * k;
-    let field_x = (island.left - grown.left) as f32 / s + plan::SEARCH_LEFT * k;
+    let field_x = (island.left - grown.left) as f32 / s + plan::search_left() * k;
     let field_w = field_units * k;
     // (the launchers stand at the island's right end, after the weather: the field stops at their left edge, gap included)
     let row_right = if pins_room > 0.0 {

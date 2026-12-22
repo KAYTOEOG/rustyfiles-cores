@@ -388,7 +388,7 @@ impl LeftIsland {
     fn wanted_length(&self, cx: &App) -> f32 {
         if !super::host::vertical(cx) { return self.width(); }
         let search = plan::shown_search(self.search).is_some();
-        2.0 * plan::SIDE_PAD + plan::LOGO
+        2.0 * plan::SIDE_PAD + plan::LOGO + plan::task_view_part()
             + if search { plan::LOGO_GAP + plan::SEARCH_BUTTON } else { 0.0 }
             + if self.weather.is_some() { plan::WEATHER_GAP + 36.0 } else { 0.0 }
             + pins_extra(self.pins_n)
@@ -696,6 +696,30 @@ impl Render for LeftIsland {
         let shown = plan::shown_search(self.search);
         // (issue 907: "Start only on the main screen" leaves the button off the other screens' docks, the vertical dock aside)
         let show_logo = vertical || self.mon.is_home() || plan::secondary_logo(shown);
+        // Task View beside the logo (`dock_task_view`): Windows' own, so a click is Win+Tab. Its press and its right click are told from
+        // the glass like the search's (`empty.rs::left_controls`)
+        let task_view = (show_logo && plan::task_view_on()).then(|| {
+            let hover = pal.hover_fill().hsla();
+            div()
+                .id("dock-task-view")
+                .when(!vertical, |d| d.ml(px(plan::TASK_VIEW_GAP * k)))
+                .when(vertical, |d| d.mt(px(plan::TASK_VIEW_GAP * k)))
+                .size(px(plan::TASK_VIEW * k))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(8. * k))
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(plate))
+                .child(Icon::new(L::Layers).size(px(20. * k)).text_color(pal.text().hsla()))
+                .on_click(|ev, _, _| {
+                    if is_left_click(ev) && !rf_win::dock::triggers::task_view() {
+                        log::warn!("dock: Task View: Windows did not take Win+Tab");
+                    }
+                })
+        });
         let button = vertical || shown == Some(Search::Button);
         let search = shown.is_some().then(|| h_flex()
             .id("dock-search")
@@ -881,7 +905,7 @@ impl Render for LeftIsland {
             // the desktop, or the Start panel, whose classic apps are dragged as their shortcut files). The island lights up under it.
             .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(drop_fill).rounded(px(rf_win::dock::layout::radius() * k)))
             .on_drop(cx.listener(|_, paths: &ExternalPaths, _, cx| super::own_pins::pin_left_paths(paths.paths().to_vec(), cx)))
-            .child(h_flex().size_full().when(!vertical, |d| d.px(px(plan::SIDE_PAD * k))).when(vertical, |d| d.flex_col().py(px(plan::SIDE_PAD * k))).items_center().when(show_logo, |d| d.child(logo)).children(search).children(weather).children(launchers))
+            .child(h_flex().size_full().when(!vertical, |d| d.px(px(plan::SIDE_PAD * k))).when(vertical, |d| d.flex_col().py(px(plan::SIDE_PAD * k))).items_center().when(show_logo, |d| d.child(logo)).children(task_view).children(search).children(weather).children(launchers))
     }
 }
 

@@ -17,6 +17,7 @@ pub struct KeyStep {
 pub const VK_LWIN: u16 = 0x5B;
 pub const VK_A: u16 = 0x41;
 pub const VK_N: u16 = 0x4E;
+pub const VK_TAB: u16 = 0x09;
 
 /// The steps of "hold the Windows key, tap `key`, release the Windows key" (no `key`: the Windows key alone).
 pub fn win_chord(key: Option<u16>) -> Vec<KeyStep> {
@@ -105,6 +106,12 @@ pub fn power_user_menu() -> bool {
     send(&win_chord(Some(0x58)))
 }
 
+/// The user clicked the Task View button: Windows' view of the open windows and the virtual desktops, by Win+Tab (which also puts it
+/// away when it is open).
+pub fn task_view() -> bool {
+    send(&win_chord(Some(VK_TAB)))
+}
+
 /// The user clicked the network or the volume glyph: open quick settings.
 pub fn quick_settings() -> bool {
     send(&quick_settings_steps())
@@ -121,6 +128,13 @@ mod tests {
 
     fn k(vk: u16, up: bool) -> KeyStep {
         KeyStep { vk, up }
+    }
+
+    #[test]
+    fn task_view_is_win_tab_and_leaves_nothing_held() {
+        let steps = win_chord(Some(VK_TAB));
+        assert_eq!(steps, vec![k(VK_LWIN, false), k(VK_TAB, false), k(VK_TAB, true), k(VK_LWIN, true)]);
+        assert!(is_balanced(&steps));
     }
 
     #[test]
