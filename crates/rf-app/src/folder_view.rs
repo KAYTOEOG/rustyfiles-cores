@@ -11105,7 +11105,9 @@ impl FolderView {
 
     fn render_home(&mut self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let places = self.places.read(cx);
-        let pinned = places.pinned.clone();
+        let show_hidden = cx.global::<crate::settings::Settings>().show_hidden;
+        // (a hidden folder's pin only while hidden items are shown, as in the sidebar)
+        let pinned: Vec<_> = places.pinned.iter().filter(|f| places.pin_shown(&f.path, show_hidden)).cloned().collect();
         let drives = places.drives.clone();
         let windows_file_explorer_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
         let sidebar_windows_icons = cx.global::<crate::settings::Settings>().sidebar_windows_icons;

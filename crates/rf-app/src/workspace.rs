@@ -1104,13 +1104,13 @@ pub(crate) fn save_closed_placement(id: WindowId, cx: &mut App) {
 /// and bring that window up; with no window left, open a new one.
 /// Taskbar jump list: "New window" / "New tab" and the pinned folders. Rewritten only when the
 /// pins or the language change; test runs (several instances) leave the user's list alone.
-fn update_jump_list(places: &crate::places::Places) {
+fn update_jump_list(places: &crate::places::Places, show_hidden: bool) {
     static LAST: std::sync::Mutex<Option<(Vec<(String, PathBuf)>, Vec<(String, PathBuf)>, [&'static str; 4])>> = std::sync::Mutex::new(None);
     if !places.loaded || !places.extras_loaded || std::env::var_os("RUSTYFILES_MULTI_INSTANCE").is_some() || std::env::var_os("RUSTYFILES_INSTANCE").is_some() {
         return;
     }
     // as the sidebar shows them: a built in title in the UI language and a folder name as it is
-    let pins: Vec<(String, PathBuf)> = places.pinned.iter().map(|p| (crate::places::pin_title(p), p.path.clone())).collect();
+    let pins: Vec<(String, PathBuf)> = places.pinned.iter().filter(|p| places.pin_shown(&p.path, show_hidden)).map(|p| (crate::places::pin_title(p), p.path.clone())).collect();
     // the folders used last (Windows' recent items), without the pinned ones
     let recent: Vec<(String, PathBuf)> = places
         .recent
@@ -2495,7 +2495,7 @@ impl Workspace {
             cx.new(|cx| Preview::new(images, cx))
         };
         cx.observe(&places, |_, places, cx| {
-            update_jump_list(places.read(cx));
+            update_jump_list(places.read(cx), cx.global::<crate::settings::Settings>().show_hidden);
             cx.notify()
         })
         .detach();
@@ -2672,7 +2672,7 @@ impl Workspace {
 
         cx.observe_global::<crate::settings::Settings>(|this, cx| {
             // the language may have changed: the jump list follows
-            update_jump_list(this.places.read(cx));
+            update_jump_list(this.places.read(cx), cx.global::<crate::settings::Settings>().show_hidden);
             // another window may have dragged the preview pane's height
             this.sync_preview_height(cx);
             let s = cx.global::<crate::settings::Settings>();
@@ -8889,6 +8889,10 @@ impl Workspace {
         let cur = self.active_tab().read(cx).location().clone();
         let places = self.places.read(cx);
         let pinned = places.pinned.clone();
+        // a pinned hidden folder has a row only while hidden items are shown. It is skipped where the rows are made, not taken out of
+        // the list here: the rows' numbers are places in the user's whole list (the Recycle Bin's place, the drag of a pin)
+        let show_hidden = cx.global::<crate::settings::Settings>().show_hidden;
+        let unlisted_pins: Vec<PathBuf> = pinned.iter().filter(|f| !places.pin_shown(&f.path, show_hidden)).map(|f| f.path.clone()).collect();
         // (a drive hidden from the sidebar only stays on Home: `hidden_places`, a discussion of 2026-11-30)
         let side_hidden = &cx.global::<crate::settings::Settings>().hidden_places;
         let drives: Vec<_> = places
@@ -9026,7 +9030,7 @@ impl Workspace {
         // (folded, there are no pins on screen: a folder dropped on the heading lights it up and is pinned at the end, as with none
         // pinned, and an open pinned folder is the tree's to show)
         let pinned = if pins_folded { Vec::new() } else { pinned };
-        let first_pin = pinned.first().map(|f| f.path.clone());
+        let first_pin = pinned.iter().find(|f| !unlisted_pins.contains(&f.path)).map(|f| f.path.clone());
         let none_pinned = first_pin.is_none();
         head = head.child(
             div()
@@ -9064,7 +9068,7 @@ impl Workspace {
         };
         let bin_layout = sidebar_bin_layout(recycle_place, recycle_shown, self.hd_installed, hd_top);
         // the open folder is already a selected row of the sidebar (a pinned folder or a drive): the tree draws no second selection
-        let mut shown_elsewhere = pinned.iter().any(|f| cur == Location::Path(f.path.clone()));
+        let mut shown_elsewhere = pinned.iter().any(|f| cur == Location::Path(f.path.clone()) && !unlisted_pins.contains(&f.path));
         let labels = {
             // a pin shows its own folder name or the name from desktop.ini and only a built in title is translated
             // (the cache only: the places reading filled it on a worker)
@@ -9075,6 +9079,9 @@ impl Workspace {
         for (i, f) in pinned.into_iter().enumerate() {
             if recycle_position == Some(i) {
                 head = head.children(recycle_item.take());
+            }
+            if unlisted_pins.contains(&f.path) {
+                continue;
             }
             let loc = Location::Path(f.path.clone());
             let active = cur == loc;

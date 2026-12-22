@@ -667,6 +667,9 @@ pub struct Places {
     pub drives: Vec<Drive>,
     pub cloud: Vec<Pinned>,
     pub pinned: Vec<Pinned>,
+    /// The pins whose folder has the Hidden attribute: listed only while hidden items are shown, as in Explorer's Quick access
+    /// (see [`Places::pin_shown`]). Read a moment after the pins, as it asks the disk about each one.
+    hidden_pins: std::collections::HashSet<PathBuf>,
     /// The user's folders (Desktop, Downloads...) as Windows has them now, for the sidebar's own section of them
     /// (`sidebar_user_folders`); read with the pins whether that section is shown or not, as they cost one shell call each. Each with
     /// its known folder, whose "This PC" item gives the section its pictures in the Windows look.
@@ -708,12 +711,13 @@ impl Places {
         // (the speed test of 2026-12-08). The first window of a start has none and reads as before.
         let last = LAST_READ.lock().ok().and_then(|g| g.clone());
         let seeded = last.is_some();
-        let (pinned, user_folders, drives, libraries, network, cloud) = last.unwrap_or_default();
+        let (pinned, user_folders, drives, libraries, network, cloud, hidden_pins) = last.unwrap_or_default();
         let mut this =
             Self {
                 drives,
                 cloud,
                 pinned,
+                hidden_pins,
                 user_folders,
                 recent: Vec::new(),
                 recent_off: false,
@@ -741,17 +745,21 @@ impl Places {
         let mut pins = cx.global::<crate::settings::Settings>().pinned.clone();
         let mut recycle_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
         let mut show_libraries = cx.global::<crate::settings::Settings>().show_libraries;
+        // (and the hidden pins, which come and go with the hidden items: their attribute is read again then)
+        let mut show_hidden = cx.global::<crate::settings::Settings>().show_hidden;
         cx.observe_global::<crate::settings::Settings>(move |p, cx| {
             let now = rf_win::drives::hidden();
             let settings = cx.global::<crate::settings::Settings>();
             let now_pins = settings.pinned.clone();
             let now_libraries = settings.show_libraries;
+            let now_show_hidden = settings.show_hidden;
             let now_recycle_theme = settings.windows_file_explorer_theme;
             if recycle_theme && !now_recycle_theme {
                 p.set_recycle_icon_hovered(false, cx);
             }
             recycle_theme = now_recycle_theme;
-            if now != hidden || now_pins != pins || now_libraries != show_libraries {
+            if now != hidden || now_pins != pins || now_libraries != show_libraries || now_show_hidden != show_hidden {
+                show_hidden = now_show_hidden;
                 hidden = now;
                 pins = now_pins;
                 show_libraries = now_libraries;
@@ -1055,6 +1063,9 @@ impl Places {
             // thread and not in the piece the sidebar waits for
             let pin_paths: Vec<PathBuf> = pinned.iter().chain(user_folders.iter().map(|(_, f)| f)).flat_map(|p| crate::nav_touch::label_paths(&p.path)).collect();
             let pin_names = cx.background_spawn(async move { rf_win::localized::warm(pin_paths) });
+            // which pins are hidden folders: a piece of its own too, as a pin on a sleeping disk or an offline share answers late
+            let asked: Vec<PathBuf> = pinned.iter().map(|p| p.path.clone()).collect();
+            let hidden_pins = cx.background_spawn(async move { asked.into_iter().filter(|p| is_hidden_folder(p)).collect::<std::collections::HashSet<_>>() });
             let gone = this.update(cx, |p, cx| {
                 // Demo hook (#3065): with RUSTYFILES_EJECT_FAKE=1 a made-up removable Z: drive is listed until it is force-stopped,
                 // and comes back once it is reconnected (the same switch the Dock's eject panel uses).
@@ -1109,6 +1120,14 @@ impl Places {
                     }
                 });
             }
+            let hidden_pins = hidden_pins.await;
+            let _ = this.update(cx, |p, cx| {
+                if p.hidden_pins != hidden_pins {
+                    p.hidden_pins = hidden_pins;
+                    p.remember_read();
+                    cx.notify();
+                }
+            });
             let (recent, cloud) = extras.await;
             let _ = this.update(cx, |p, cx| {
                 // (the cloud entries can take seconds: the watch may have read the recent items again meanwhile)
@@ -1133,16 +1152,51 @@ impl Places {
     }
 }
 
-/// What the last reading of the places found (pins, user folders, drives, libraries, network shortcuts, cloud folders), for a
+/// What the last reading of the places found (pins, user folders, drives, libraries, network shortcuts, cloud folders, hidden pins), for a
 /// window opened later to start with (see [`Places::new`]).
-type LastRead = (Vec<Pinned>, Vec<(KnownFolder, Pinned)>, Vec<Drive>, Vec<rf_win::libraries::Library>, Vec<(String, PathBuf)>, Vec<Pinned>);
+type LastRead = (Vec<Pinned>, Vec<(KnownFolder, Pinned)>, Vec<Drive>, Vec<rf_win::libraries::Library>, Vec<(String, PathBuf)>, Vec<Pinned>, std::collections::HashSet<PathBuf>);
 static LAST_READ: std::sync::Mutex<Option<LastRead>> = std::sync::Mutex::new(None);
 
 impl Places {
     fn remember_read(&self) {
         if let Ok(mut g) = LAST_READ.lock() {
-            *g = Some((self.pinned.clone(), self.user_folders.clone(), self.drives.clone(), self.libraries.clone(), self.network.clone(), self.cloud.clone()));
+            *g = Some((self.pinned.clone(), self.user_folders.clone(), self.drives.clone(), self.libraries.clone(), self.network.clone(), self.cloud.clone(), self.hidden_pins.clone()));
         }
+    }
+
+    /// Whether the pin on `path` is listed: a hidden folder's only while hidden items are shown. It stays in the user's list either
+    /// way, at its own place.
+    pub fn pin_shown(&self, path: &std::path::Path, show_hidden: bool) -> bool {
+        show_hidden || !self.hidden_pins.contains(path)
+    }
+}
+
+/// Whether `path` has the Hidden attribute. A folder that cannot be read (its drive is away) is not hidden: its pin stays.
+fn is_hidden_folder(path: &std::path::Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        std::fs::symlink_metadata(path).is_ok_and(|m| m.file_attributes() & 0x2 != 0)
+    }
+    #[cfg(not(windows))]
+    {
+        path.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'))
+    }
+}
+
+#[cfg(all(test, windows))]
+mod hidden_pin_tests {
+    use super::is_hidden_folder;
+
+    #[test]
+    fn only_a_folder_with_the_hidden_attribute_is_hidden() {
+        let dir = std::env::temp_dir().join(format!("rf-hidden-pin-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!is_hidden_folder(&dir));
+        assert!(std::process::Command::new("attrib").arg("+h").arg(&dir).status().unwrap().success());
+        assert!(is_hidden_folder(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(!is_hidden_folder(&dir), "a folder that is gone is not hidden");
     }
 }
 
