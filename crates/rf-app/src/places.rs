@@ -1158,6 +1158,50 @@ pub fn known_icon(k: KnownFolder) -> L {
     }
 }
 
+/// The colour the user gave the external drives' icons (Settings > Appearance > Theme), when `external` and one is set; `usual`
+/// otherwise. A colour that cannot be read is none.
+pub fn drive_color(external: bool, set: &str, usual: gpui_kit::Hsla) -> gpui_kit::Hsla {
+    match rf_win::accent::parse_hex(set).filter(|_| external) {
+        Some(c) => gpui_kit::rgb(c).into(),
+        None => usual,
+    }
+}
+
+/// The same colour as a corner dot, for an external drive drawn with a picture (Windows' own icon, an icon pack), which cannot be
+/// given a colour itself. None for the other drives and while no colour is set.
+pub fn drive_dot(external: bool, set: &str) -> Option<gpui_kit::Hsla> {
+    rf_win::accent::parse_hex(set).filter(|_| external).map(|c| gpui_kit::rgb(c).into())
+}
+
+/// Whether a drive is an external one for [`drive_color`]: a USB hard disk or SSD (Windows calls those fixed), or a stick or card.
+pub fn is_external(d: &Drive) -> bool {
+    d.external || d.kind == DriveKind::Removable
+}
+
+#[cfg(test)]
+mod drive_color_tests {
+    use super::{drive_color, drive_dot, is_external};
+    use rf_win::{Drive, DriveKind};
+
+    #[test]
+    fn only_external_drives_take_the_chosen_color() {
+        let usual: gpui_kit::Hsla = gpui_kit::rgb(0x888888).into();
+        let orange: gpui_kit::Hsla = gpui_kit::rgb(0xF7630C).into();
+        assert_eq!(drive_color(true, "#F7630C", usual), orange);
+        assert_eq!(drive_color(false, "#F7630C", usual), usual);
+        assert_eq!(drive_color(true, "", usual), usual);
+        assert_eq!(drive_color(true, "laranja", usual), usual);
+        assert_eq!(drive_dot(true, "#F7630C"), Some(orange));
+        assert_eq!(drive_dot(false, "#F7630C"), None);
+        assert_eq!(drive_dot(true, ""), None);
+        let drive = |kind, external| Drive { root: "E:\\".into(), letter: 'E', label: String::new(), kind, total: 0, free: 0, fs: String::new(), external, no_media: false };
+        assert!(is_external(&drive(DriveKind::Fixed, true)));
+        assert!(is_external(&drive(DriveKind::Removable, false)));
+        assert!(!is_external(&drive(DriveKind::Fixed, false)));
+        assert!(!is_external(&drive(DriveKind::Network, false)));
+    }
+}
+
 pub fn drive_icon(d: &Drive) -> L {
     match d.kind {
         DriveKind::Removable => L::Usb,

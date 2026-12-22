@@ -3568,5 +3568,8 @@
  "6fe48a88": "Encerrar a sessão agora?",
  "ee713f98": "O rustyfiles se torna o shell do Windows quando você encerra a sessão e entra novamente. Salve antes o seu trabalho aberto.",
  "bbecf93b": "Renomear um item novo imediatamente",
- "11bab896": "Depois de criar um novo arquivo ou pasta, abrir o nome para edição na hora, com o nome selecionado. Desativado: o item novo só fica selecionado."
+ "11bab896": "Depois de criar um novo arquivo ou pasta, abrir o nome para edição na hora, com o nome selecionado. Desativado: o item novo só fica selecionado.",
+ "840e8325": "Cor dos discos externos",
+ "eb291a7e": "Igual aos outros discos",
+ "bf844be6": "A cor do ícone de HDs, SSDs e pendrives USB. Com os ícones do Windows ou um pacote de ícones, aparece como uma bolinha no ícone."
 }

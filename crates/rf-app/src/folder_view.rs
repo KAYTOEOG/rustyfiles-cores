@@ -11296,6 +11296,8 @@ impl FolderView {
             } else {
                 None
             };
+            let drive_dot = places::drive_dot(places::is_external(&d), &cx.global::<crate::settings::Settings>().external_drive_color);
+            let drive_color = places::drive_color(places::is_external(&d), &cx.global::<crate::settings::Settings>().external_drive_color, p.text_secondary);
             let cloud_mount = crate::places::is_google_drive_mount(&d);
             let frac = d.used_fraction();
             let bar_color = if frac > 0.9 { p.danger } else { p.accent };
@@ -11326,7 +11328,15 @@ impl FolderView {
                                 .min_w_0()
                                 .gap_2()
                                 .items_center()
-                                .child(home_icon(pack_icon(cx, places::drive_icon_names(d.kind), 20.).or(shell_icon), places::drive_icon(&d), 20., (!windows_file_explorer_theme).then_some(p.text_secondary)))
+                                .child({
+                                    let picture = pack_icon(cx, places::drive_icon_names(d.kind), 20.).or(shell_icon);
+                                    let dot = drive_dot.filter(|_| picture.is_some());
+                                    div()
+                                        .relative()
+                                        .flex_shrink_0()
+                                        .child(home_icon(picture, places::drive_icon(&d), 20., (!windows_file_explorer_theme || drive_dot.is_some()).then_some(drive_color)))
+                                        .when_some(dot, |el, c| el.child(crate::tags::corner_dot(c, p.card_bg)))
+                                })
                                 .child(
                                     div()
                                         .id(("drive-name", i))
@@ -11387,7 +11397,15 @@ impl FolderView {
                         h_flex()
                             .gap_3()
                             .items_center()
-                            .child(home_icon(pack_icon(cx, places::drive_icon_names(d.kind), 28.).or(shell_icon), places::drive_icon(&d), 28., (!windows_file_explorer_theme).then_some(p.text_secondary)))
+                            .child({
+                                    let picture = pack_icon(cx, places::drive_icon_names(d.kind), 28.).or(shell_icon);
+                                    let dot = drive_dot.filter(|_| picture.is_some());
+                                    div()
+                                        .relative()
+                                        .flex_shrink_0()
+                                        .child(home_icon(picture, places::drive_icon(&d), 28., (!windows_file_explorer_theme || drive_dot.is_some()).then_some(drive_color)))
+                                        .when_some(dot, |el, c| el.child(crate::tags::corner_dot(c, p.card_bg)))
+                                })
                             .child(
                                 // (min_w_0 and the ellipsis: a long network drive name (a share name with its server) pushed
                                 // the bar and the usage button out of the card)

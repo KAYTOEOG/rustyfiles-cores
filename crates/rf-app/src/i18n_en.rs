@@ -2300,6 +2300,12 @@ pub const EN: &[(&str, &str)] = &[
     ("Ekle", "Add"),
     ("Tüm dosyalar", "All files"),
     ("Vurgu rengi", "Accent color"),
+    ("Harici sürücülerin rengi", "External drive color"),
+    ("Diğer sürücülerle aynı", "Same as other drives"),
+    (
+        "USB disklerin, SSD'lerin ve belleklerin simge rengi. Windows'un kendi simgeleri ya da bir simge paketi kullanılıyorsa simgenin köşesinde bir nokta olarak görünür.",
+        "The icon color of USB disks, SSDs and sticks. With Windows' own icons or an icon pack it shows as a dot on the icon.",
+    ),
     ("Gizlenen sürücüler", "Hidden drives"),
     ("Bu sürücüyü gizle", "Hide this drive"),
     (

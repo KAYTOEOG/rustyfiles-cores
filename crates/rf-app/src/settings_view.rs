@@ -3067,6 +3067,71 @@ fn accent_card(p: &Palette, s: &Settings) -> AnyElement {
     )
 }
 
+/// The colour of the external drives' icons: that of the other drives, one of a few, or any colour written as #RRGGBB.
+fn external_drive_card(p: &Palette, s: &Settings) -> AnyElement {
+    let current = rf_win::accent::parse_hex(&s.external_drive_color);
+    let chip = |id: &'static str, label: &'static str, on: bool, p: &Palette| {
+        div()
+            .id(id)
+            .h(px(28.))
+            .px_3()
+            .flex()
+            .items_center()
+            .rounded(theme::RADIUS_SM)
+            .border_1()
+            .border_color(if on { p.accent } else { p.border })
+            .bg(p.hover)
+            .text_sm()
+            .cursor_pointer()
+            .hover(|d| d.bg(p.pressed))
+            .child(label)
+    };
+    let mut row = h_flex().flex_wrap().gap_2().items_center().justify_end().child(chip("extdrive-usual", t!("Diğer sürücülerle aynı"), current.is_none(), p).on_click(|_, _, cx| settings::update(cx, |s| s.external_drive_color.clear())));
+    // (the swatches as one block, as on the accent's card)
+    let mut swatches = h_flex().flex_shrink_0().gap_2().items_center();
+    for (i, c) in ACCENT_CHOICES.into_iter().enumerate() {
+        let on = current == Some(c);
+        swatches = swatches.child(
+            div()
+                .id(("extdrive-choice", i))
+                .size(px(24.))
+                .rounded_full()
+                .bg(gpui_kit::rgb(c))
+                .border_2()
+                .border_color(if on { p.text } else { gpui_kit::transparent_black() })
+                .cursor_pointer()
+                .on_click(move |_, _, cx| settings::update(cx, move |s| s.external_drive_color = rf_win::accent::to_hex(c))),
+        );
+    }
+    row = row.child(swatches);
+    let custom = current.is_some_and(|c| !ACCENT_CHOICES.contains(&c));
+    let shown = s.external_drive_color.clone();
+    row = row.child(chip("extdrive-own", t!("Kendi rengim…"), custom, p).on_click(move |_, window, cx| {
+        crate::prompt::show(
+            t!("Harici sürücülerin rengi"),
+            Some(t!("Rengi #RRGGBB biçiminde yazın, örneğin #F7630C.").to_string()),
+            Some((shown.clone(), "#F7630C".to_string())),
+            vec![
+                crate::prompt::Button::new(t!("Kaydet"), crate::prompt::Kind::Primary, |text, _, cx| {
+                    let color = accent_answer(&text.unwrap_or_default())?;
+                    settings::update(cx, move |s| s.external_drive_color = color);
+                    Ok(())
+                }),
+                crate::prompt::Button::cancel(),
+            ],
+            window,
+            cx,
+        );
+    }));
+    card(
+        p,
+        L::HardDrive,
+        t!("Harici sürücülerin rengi"),
+        Some(t!("USB disklerin, SSD'lerin ve belleklerin simge rengi. Windows'un kendi simgeleri ya da bir simge paketi kullanılıyorsa simgenin köşesinde bir nokta olarak görünür.")),
+        row.into_any_element(),
+    )
+}
+
 fn backdrop_card(p: &Palette, s: &Settings) -> AnyElement {
     // On a Windows without materials (before Windows 11 22H2, issue 24) the windows are "Solid" whatever was chosen, and that is the
     // one choice shown: a list of four materials that all look the same would be a lie.
@@ -3684,6 +3749,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             ),
         )),
         (ag(AppearanceGroup::Theme), accent_card(p, s)),
+        (ag(AppearanceGroup::Theme), external_drive_card(p, s)),
         (ag(AppearanceGroup::Tabs), card(
             p,
             L::AppWindow,
