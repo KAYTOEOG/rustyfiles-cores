@@ -178,6 +178,8 @@ pub struct Recent {
     pub size: Option<u64>,
     /// When the file was created, when Windows keeps that stamp (Home's Recent can filter by it).
     pub created_ms: Option<i64>,
+    /// It is hidden, or somewhere inside a hidden folder: listed only while hidden items are shown. Set by [`load_recent`].
+    pub hidden: bool,
 }
 
 /// Adds `path` to the sidebar's Drives section, or takes it out when it is there (issue 408).
@@ -204,7 +206,19 @@ fn load_recent(limit: usize) -> Vec<Recent> {
         all.extend(recent_downloads(limit));
         all.extend(arrivals());
     }
-    merge_recent(all, limit)
+    let mut out = merge_recent(all, limit);
+    // (many of them share folders: each folder is asked once)
+    let mut asked = std::collections::HashMap::new();
+    for r in &mut out {
+        r.hidden = in_hidden(&r.target, &mut |p| *asked.entry(p.to_path_buf()).or_insert_with(|| is_hidden_folder(p)));
+    }
+    out
+}
+
+/// Whether `path` or a folder above it is hidden, as `is_hidden` answers for each. A drive's root is not asked: Windows gives it the
+/// Hidden attribute (with System) although nobody hid it.
+fn in_hidden(path: &std::path::Path, is_hidden: &mut dyn FnMut(&std::path::Path) -> bool) -> bool {
+    path.ancestors().filter(|p| p.parent().is_some()).any(|p| is_hidden(p))
 }
 
 /// Settings › "Downloaded and copied files in Recent" (issue 563: a folder of pictures copied lately filled the list although none
@@ -328,6 +342,7 @@ fn arrived_file(e: &std::fs::DirEntry, meta: &std::fs::Metadata, since: i64) -> 
         is_dir: false,
         size: Some(meta.len()),
         created_ms: meta.created().ok().map(ms_of),
+        hidden: false,
     })
 }
 
@@ -413,6 +428,7 @@ fn arrivals() -> Vec<Recent> {
                 is_dir: meta.is_dir(),
                 size: (!meta.is_dir()).then(|| meta.len()),
                 created_ms: meta.created().ok().map(ms_of),
+                hidden: false,
             })
         })
         .collect()
@@ -500,6 +516,7 @@ fn windows_recent(limit: usize) -> Vec<Recent> {
             is_dir: meta.is_dir(),
             size: (!meta.is_dir()).then(|| meta.len()),
             created_ms: meta.created().ok().map(ms_of),
+            hidden: false,
         });
         if out.len() >= limit {
             break;
@@ -525,6 +542,7 @@ fn desktop_recent(limit: usize) -> Vec<Recent> {
             is_dir: meta.is_dir(),
             size: (!meta.is_dir()).then(|| meta.len()),
             created_ms: meta.created().ok().map(ms_of),
+            hidden: false,
         });
         if out.len() >= limit {
             break;
@@ -538,7 +556,7 @@ fn same_recent(a: &[Recent], b: &[Recent]) -> bool {
     a.len() == b.len()
         && a.iter()
             .zip(b)
-            .all(|(x, y)| x.target == y.target && x.used_ms == y.used_ms && x.is_dir == y.is_dir && x.size == y.size && x.created_ms == y.created_ms)
+            .all(|(x, y)| x.target == y.target && x.used_ms == y.used_ms && x.is_dir == y.is_dir && x.size == y.size && x.created_ms == y.created_ms && x.hidden == y.hidden)
 }
 
 /// Whether two paths name the same folder, whatever the letters' case and a trailing separator. Pure.
@@ -1171,6 +1189,25 @@ impl Places {
     }
 }
 
+#[cfg(test)]
+mod hidden_recent_tests {
+    #[test]
+    fn a_file_deep_inside_a_hidden_folder_is_hidden_and_a_root_is_not_asked() {
+        use std::path::Path;
+        let root = if cfg!(windows) { "C:\\" } else { "/" };
+        let at = |p: &str| Path::new(root).join(p);
+        let secret = at("a").join("secret");
+        let mut asked = Vec::new();
+        assert!(super::in_hidden(&secret.join("b").join("x.mp4"), &mut |p| p == secret));
+        assert!(super::in_hidden(&secret, &mut |p| p == secret));
+        assert!(!super::in_hidden(&at("a").join("x.mp4"), &mut |p| {
+            asked.push(p.to_path_buf());
+            p == secret
+        }));
+        assert!(!asked.contains(&Path::new(root).to_path_buf()), "the drive's root is not asked");
+    }
+}
+
 /// Whether `path` has the Hidden attribute. A folder that cannot be read (its drive is away) is not hidden: its pin stays.
 fn is_hidden_folder(path: &std::path::Path) -> bool {
     #[cfg(windows)]
@@ -1212,47 +1249,48 @@ pub fn known_icon(k: KnownFolder) -> L {
     }
 }
 
-/// The colour the user gave the external drives' icons (Settings > Appearance > Theme), when `external` and one is set; `usual`
-/// otherwise. A colour that cannot be read is none.
-pub fn drive_color(external: bool, set: &str, usual: gpui_kit::Hsla) -> gpui_kit::Hsla {
-    match rf_win::accent::parse_hex(set).filter(|_| external) {
-        Some(c) => gpui_kit::rgb(c).into(),
-        None => usual,
+/// The colour the user gave drives like `d` (Settings > Appearance > Theme), as the settings keep it: `external` for USB disks, SSDs
+/// and sticks (Windows calls the disks fixed), `internal` for the PC's own disks; empty for network drives and discs.
+pub fn drive_color_set<'a>(d: &Drive, internal: &'a str, external: &'a str) -> &'a str {
+    match d.kind {
+        _ if d.external => external,
+        DriveKind::Removable => external,
+        DriveKind::Fixed => internal,
+        _ => "",
     }
 }
 
-/// The same colour as a corner dot, for an external drive drawn with a picture (Windows' own icon, an icon pack), which cannot be
-/// given a colour itself. None for the other drives and while no colour is set.
-pub fn drive_dot(external: bool, set: &str) -> Option<gpui_kit::Hsla> {
-    rf_win::accent::parse_hex(set).filter(|_| external).map(|c| gpui_kit::rgb(c).into())
+/// The colour `set` holds, or `usual` when it is empty or cannot be read.
+pub fn drive_color(set: &str, usual: gpui_kit::Hsla) -> gpui_kit::Hsla {
+    rf_win::accent::parse_hex(set).map_or(usual, |c| gpui_kit::rgb(c).into())
 }
 
-/// Whether a drive is an external one for [`drive_color`]: a USB hard disk or SSD (Windows calls those fixed), or a stick or card.
-pub fn is_external(d: &Drive) -> bool {
-    d.external || d.kind == DriveKind::Removable
+/// The colour of a drive's usage bar: the drive's own when one is set, however full it is (the drive is told by it); otherwise the
+/// accent, and the warning colour from 90% on.
+pub fn drive_bar_color(set: &str, used: f32, accent: gpui_kit::Hsla, danger: gpui_kit::Hsla) -> gpui_kit::Hsla {
+    drive_color(set, if used > 0.9 { danger } else { accent })
 }
 
 #[cfg(test)]
 mod drive_color_tests {
-    use super::{drive_color, drive_dot, is_external};
+    use super::{drive_bar_color, drive_color_set};
     use rf_win::{Drive, DriveKind};
 
     #[test]
-    fn only_external_drives_take_the_chosen_color() {
-        let usual: gpui_kit::Hsla = gpui_kit::rgb(0x888888).into();
-        let orange: gpui_kit::Hsla = gpui_kit::rgb(0xF7630C).into();
-        assert_eq!(drive_color(true, "#F7630C", usual), orange);
-        assert_eq!(drive_color(false, "#F7630C", usual), usual);
-        assert_eq!(drive_color(true, "", usual), usual);
-        assert_eq!(drive_color(true, "laranja", usual), usual);
-        assert_eq!(drive_dot(true, "#F7630C"), Some(orange));
-        assert_eq!(drive_dot(false, "#F7630C"), None);
-        assert_eq!(drive_dot(true, ""), None);
+    fn internal_and_external_drives_have_their_own_colors() {
         let drive = |kind, external| Drive { root: "E:\\".into(), letter: 'E', label: String::new(), kind, total: 0, free: 0, fs: String::new(), external, no_media: false };
-        assert!(is_external(&drive(DriveKind::Fixed, true)));
-        assert!(is_external(&drive(DriveKind::Removable, false)));
-        assert!(!is_external(&drive(DriveKind::Fixed, false)));
-        assert!(!is_external(&drive(DriveKind::Network, false)));
+        let set = |kind, external| drive_color_set(&drive(kind, external), "#0078D4", "#F7630C").to_string();
+        assert_eq!(set(DriveKind::Fixed, false), "#0078D4");
+        assert_eq!(set(DriveKind::Fixed, true), "#F7630C");
+        assert_eq!(set(DriveKind::Removable, false), "#F7630C");
+        assert_eq!(set(DriveKind::Network, false), "");
+        let c = |v: u32| -> gpui_kit::Hsla { gpui_kit::rgb(v).into() };
+        let (accent, danger) = (c(0xE81123), c(0xC42B1C));
+        assert_eq!(drive_bar_color("#F7630C", 0.5, accent, danger), c(0xF7630C));
+        assert_eq!(drive_bar_color("#F7630C", 0.95, accent, danger), c(0xF7630C));
+        assert_eq!(drive_bar_color("", 0.5, accent, danger), accent);
+        assert_eq!(drive_bar_color("", 0.95, accent, danger), danger);
+        assert_eq!(drive_bar_color("laranja", 0.5, accent, danger), accent);
     }
 }
 
@@ -1427,7 +1465,7 @@ mod recent_merge_tests {
     use std::path::PathBuf;
 
     fn r(p: &str, at: i64) -> Recent {
-        Recent { name: p.into(), target: PathBuf::from(p), used_ms: at, is_dir: false, size: None, created_ms: None }
+        Recent { name: p.into(), target: PathBuf::from(p), used_ms: at, is_dir: false, size: None, created_ms: None, hidden: false }
     }
 
     /// Issue 421: downloads and copies join Windows' recent items: newest first, each place once, at most the limit.

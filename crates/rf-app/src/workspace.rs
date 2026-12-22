@@ -1115,7 +1115,7 @@ fn update_jump_list(places: &crate::places::Places, show_hidden: bool) {
     let recent: Vec<(String, PathBuf)> = places
         .recent
         .iter()
-        .filter(|r| r.is_dir && !pins.iter().any(|(_, p)| *p == r.target))
+        .filter(|r| r.is_dir && (show_hidden || !r.hidden) && !pins.iter().any(|(_, p)| *p == r.target))
         .take(6)
         .map(|r| (rf_win::localized::label_if_known(&r.target).map_or_else(|| r.name.clone(), |l| l.to_string()), r.target.clone()))
         .collect();
@@ -8608,12 +8608,6 @@ impl Workspace {
             None
         };
         let tag_dot = target3.path().filter(|p| p.parent().is_some()).and_then(|p| crate::tags::first_color(p, cx));
-        // an external drive drawn with a picture wears its colour as a dot
-        let tag_dot = tag_dot.or_else(|| {
-            let path = target3.path().filter(|p| p.parent().is_none() && (themed.is_some() || shell_icon.is_some()))?;
-            let external = self.places.read(cx).drives.iter().any(|d| d.root == path && places::is_external(d));
-            places::drive_dot(external, &cx.global::<crate::settings::Settings>().external_drive_color)
-        });
         // the row's place among the places for the keyboard (Settings → "tab_focus_cycle"), and its ring when the keyboard is on it
         let kb_ix = {
             let mut rows = self.sidebar_kb_rows.borrow_mut();
@@ -9275,6 +9269,11 @@ impl Workspace {
             let loc = Location::Path(d.root.clone());
             let active = cur == loc;
             let frac = d.used_fraction();
+            let drive_set = &{
+                let s = cx.global::<crate::settings::Settings>();
+                places::drive_color_set(&d, &s.internal_drive_color, &s.external_drive_color).to_string()
+            };
+            let bar_color = places::drive_bar_color(drive_set, frac, p.accent, p.danger);
             // (the bar can be switched off, discussion 830; the numbers then stand alone under the name)
             let cloud_mount = crate::places::is_google_drive_mount(&d);
             let bar = if cloud_mount {
@@ -9286,7 +9285,7 @@ impl Workspace {
                     .w_full()
                     .rounded_full()
                     .bg(p.pressed)
-                    .child(div().h_full().rounded_full().bg(if frac > 0.9 { p.danger } else { p.accent }).w(relative(frac)));
+                    .child(div().h_full().rounded_full().bg(bar_color).w(relative(frac)));
                 if !space_numbers {
                     return line.into_any_element();
                 }
@@ -9300,7 +9299,7 @@ impl Workspace {
             let row = self.sidebar_item(
                 ("sb-drive", i).into(),
                 places::drive_icon(&d),
-                places::drive_color(places::is_external(&d), &cx.global::<crate::settings::Settings>().external_drive_color, p.text_secondary),
+                places::drive_color(drive_set, p.text_secondary),
                 crate::places::drive_name(&d),
                 loc,
                 active,

@@ -1339,6 +1339,8 @@ pub struct Settings {
     pub accent_color: String,
     /// The colour of the external drives' icons (USB disks, SSDs and sticks) as "#RRGGBB"; empty: the same as the other drives.
     pub external_drive_color: String,
+    /// The same for the PC's own disks (not network drives or discs); empty: the usual colours.
+    pub internal_drive_color: String,
     /// A light wash of the accent colour over parts of the window's top, each on its own switch (Settings › Appearance › Theme): the
     /// selected tab, the address bar and the command bar. All off. A user asked on 2026-12-14 for "accent colour in the header or a
     /// few other elements of the UI", with a switch for each; the whole tab row in the accent was tried and found too much.
@@ -2486,6 +2488,7 @@ impl Default for Settings {
             hidden_places: Vec::new(),
             accent_color: String::new(),
             external_drive_color: String::new(),
+            internal_drive_color: String::new(),
             accent_active_tab: false,
             accent_address_bar: false,
             accent_commandbar: false,

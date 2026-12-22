@@ -3067,9 +3067,15 @@ fn accent_card(p: &Palette, s: &Settings) -> AnyElement {
     )
 }
 
-/// The colour of the external drives' icons: that of the other drives, one of a few, or any colour written as #RRGGBB.
-fn external_drive_card(p: &Palette, s: &Settings) -> AnyElement {
-    let current = rf_win::accent::parse_hex(&s.external_drive_color);
+/// The colour of the internal or the external drives' usage bars and icons: the usual one, one of a few, or any colour written as
+/// #RRGGBB.
+fn drive_color_card(p: &Palette, s: &Settings, external: bool) -> AnyElement {
+    fn field(s: &mut Settings, external: bool) -> &mut String {
+        if external { &mut s.external_drive_color } else { &mut s.internal_drive_color }
+    }
+    let kept = if external { &s.external_drive_color } else { &s.internal_drive_color };
+    let title = if external { t!("Harici sürücülerin rengi") } else { t!("Dahili sürücülerin rengi") };
+    let current = rf_win::accent::parse_hex(kept);
     let chip = |id: &'static str, label: &'static str, on: bool, p: &Palette| {
         div()
             .id(id)
@@ -3086,35 +3092,35 @@ fn external_drive_card(p: &Palette, s: &Settings) -> AnyElement {
             .hover(|d| d.bg(p.pressed))
             .child(label)
     };
-    let mut row = h_flex().flex_wrap().gap_2().items_center().justify_end().child(chip("extdrive-usual", t!("Diğer sürücülerle aynı"), current.is_none(), p).on_click(|_, _, cx| settings::update(cx, |s| s.external_drive_color.clear())));
+    let mut row = h_flex().flex_wrap().gap_2().items_center().justify_end().child(chip(if external { "extdrive-usual" } else { "intdrive-usual" }, t!("Her zamanki"), current.is_none(), p).on_click(move |_, _, cx| settings::update(cx, move |s| field(s, external).clear())));
     // (the swatches as one block, as on the accent's card)
     let mut swatches = h_flex().flex_shrink_0().gap_2().items_center();
     for (i, c) in ACCENT_CHOICES.into_iter().enumerate() {
         let on = current == Some(c);
         swatches = swatches.child(
             div()
-                .id(("extdrive-choice", i))
+                .id((if external { "extdrive-choice" } else { "intdrive-choice" }, i))
                 .size(px(24.))
                 .rounded_full()
                 .bg(gpui_kit::rgb(c))
                 .border_2()
                 .border_color(if on { p.text } else { gpui_kit::transparent_black() })
                 .cursor_pointer()
-                .on_click(move |_, _, cx| settings::update(cx, move |s| s.external_drive_color = rf_win::accent::to_hex(c))),
+                .on_click(move |_, _, cx| settings::update(cx, move |s| *field(s, external) = rf_win::accent::to_hex(c))),
         );
     }
     row = row.child(swatches);
     let custom = current.is_some_and(|c| !ACCENT_CHOICES.contains(&c));
-    let shown = s.external_drive_color.clone();
-    row = row.child(chip("extdrive-own", t!("Kendi rengim…"), custom, p).on_click(move |_, window, cx| {
+    let shown = kept.clone();
+    row = row.child(chip(if external { "extdrive-own" } else { "intdrive-own" }, t!("Kendi rengim…"), custom, p).on_click(move |_, window, cx| {
         crate::prompt::show(
-            t!("Harici sürücülerin rengi"),
+            title,
             Some(t!("Rengi #RRGGBB biçiminde yazın, örneğin #F7630C.").to_string()),
             Some((shown.clone(), "#F7630C".to_string())),
             vec![
-                crate::prompt::Button::new(t!("Kaydet"), crate::prompt::Kind::Primary, |text, _, cx| {
+                crate::prompt::Button::new(t!("Kaydet"), crate::prompt::Kind::Primary, move |text, _, cx| {
                     let color = accent_answer(&text.unwrap_or_default())?;
-                    settings::update(cx, move |s| s.external_drive_color = color);
+                    settings::update(cx, move |s| *field(s, external) = color);
                     Ok(())
                 }),
                 crate::prompt::Button::cancel(),
@@ -3126,8 +3132,8 @@ fn external_drive_card(p: &Palette, s: &Settings) -> AnyElement {
     card(
         p,
         L::HardDrive,
-        t!("Harici sürücülerin rengi"),
-        Some(t!("USB disklerin, SSD'lerin ve belleklerin simge rengi. Windows'un kendi simgeleri ya da bir simge paketi kullanılıyorsa simgenin köşesinde bir nokta olarak görünür.")),
+        title,
+        Some(if external { t!("USB disklerin, SSD'lerin ve belleklerin doluluk çubuğunun ve simgesinin rengi. Windows'un kendi simgeleri kendi renklerinde kalır.") } else { t!("Bilgisayarın kendi disklerinin doluluk çubuğunun ve simgesinin rengi. Windows'un kendi simgeleri kendi renklerinde kalır.") }),
         row.into_any_element(),
     )
 }
@@ -3749,7 +3755,8 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             ),
         )),
         (ag(AppearanceGroup::Theme), accent_card(p, s)),
-        (ag(AppearanceGroup::Theme), external_drive_card(p, s)),
+        (ag(AppearanceGroup::Theme), drive_color_card(p, s, false)),
+        (ag(AppearanceGroup::Theme), drive_color_card(p, s, true)),
         (ag(AppearanceGroup::Tabs), card(
             p,
             L::AppWindow,

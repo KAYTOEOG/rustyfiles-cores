@@ -2301,10 +2301,15 @@ pub const EN: &[(&str, &str)] = &[
     ("Tüm dosyalar", "All files"),
     ("Vurgu rengi", "Accent color"),
     ("Harici sürücülerin rengi", "External drive color"),
-    ("Diğer sürücülerle aynı", "Same as other drives"),
+    ("Her zamanki", "Usual color"),
+    ("Dahili sürücülerin rengi", "Internal drive color"),
     (
-        "USB disklerin, SSD'lerin ve belleklerin simge rengi. Windows'un kendi simgeleri ya da bir simge paketi kullanılıyorsa simgenin köşesinde bir nokta olarak görünür.",
-        "The icon color of USB disks, SSDs and sticks. With Windows' own icons or an icon pack it shows as a dot on the icon.",
+        "Bilgisayarın kendi disklerinin doluluk çubuğunun ve simgesinin rengi. Windows'un kendi simgeleri kendi renklerinde kalır.",
+        "The color of the usage bar and the icon of the PC's own disks. Windows' own icons keep their colors.",
+    ),
+    (
+        "USB disklerin, SSD'lerin ve belleklerin doluluk çubuğunun ve simgesinin rengi. Windows'un kendi simgeleri kendi renklerinde kalır.",
+        "The color of the usage bar and the icon of USB disks, SSDs and sticks. Windows' own icons keep their colors.",
     ),
     ("Gizlenen sürücüler", "Hidden drives"),
     ("Bu sürücüyü gizle", "Hide this drive"),

@@ -947,19 +947,17 @@ impl SidebarTree {
         })
         .flatten();
         let windows_home = windows_icons && root == Some(RootKind::Profile);
-        // an external drive drawn with a picture wears its colour as a dot
-        let tag_dot = tag_dot.or_else(|| {
-            let pictured = folder_picture.is_some() || root_drive_icon.is_some();
-            let external = pictured && matches!(root, Some(RootKind::External | RootKind::Removable));
-            crate::places::drive_dot(external, &cx.global::<crate::settings::Settings>().external_drive_color)
-        });
         let icon_color = match root {
             Some(RootKind::Profile) => p.accent,
-            Some(kind) => crate::places::drive_color(
-                matches!(kind, RootKind::External | RootKind::Removable),
-                &cx.global::<crate::settings::Settings>().external_drive_color,
-                p.text_secondary,
-            ),
+            Some(kind) => {
+                let s = cx.global::<crate::settings::Settings>();
+                let set = match kind {
+                    RootKind::External | RootKind::Removable => s.external_drive_color.as_str(),
+                    RootKind::Fixed => s.internal_drive_color.as_str(),
+                    _ => "",
+                };
+                crate::places::drive_color(set, p.text_secondary)
+            }
             None => theme::kind_color(crate::icons::Category::Folder, p.dark),
         };
         let icon_color = if hidden { icon_color.opacity(0.55) } else { icon_color };

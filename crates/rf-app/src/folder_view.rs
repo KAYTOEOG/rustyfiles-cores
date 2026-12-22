@@ -11121,7 +11121,7 @@ impl FolderView {
         let hidden_recent = cx.global::<crate::settings::Settings>().recent_hidden.clone();
         // "Clear" (cleared) and an item taken off on its own (removed, issue 2360) both only hide here until the item is used
         // again: nothing of Windows' own recent items is touched.
-        let mut all_recent = places::recent_without_pub(places.recent.iter().filter(|r| r.used_ms > cleared).cloned().collect(), &removed);
+        let mut all_recent = places::recent_without_pub(places.recent.iter().filter(|r| r.used_ms > cleared && (show_hidden || !r.hidden)).cloned().collect(), &removed);
         // items ticked out of the list: the same path used again later is newer and comes back
         all_recent.retain(|r| {
             let path = r.target.to_string_lossy();
@@ -11298,11 +11298,14 @@ impl FolderView {
             } else {
                 None
             };
-            let drive_dot = places::drive_dot(places::is_external(&d), &cx.global::<crate::settings::Settings>().external_drive_color);
-            let drive_color = places::drive_color(places::is_external(&d), &cx.global::<crate::settings::Settings>().external_drive_color, p.text_secondary);
+            let drive_set = &{
+                let s = cx.global::<crate::settings::Settings>();
+                places::drive_color_set(&d, &s.internal_drive_color, &s.external_drive_color).to_string()
+            };
+            let drive_color = places::drive_color(drive_set, p.text_secondary);
             let cloud_mount = crate::places::is_google_drive_mount(&d);
             let frac = d.used_fraction();
-            let bar_color = if frac > 0.9 { p.danger } else { p.accent };
+            let bar_color = places::drive_bar_color(drive_set, frac, p.accent, p.danger);
             let menu_root = root.clone();
             drive_roots[slot].push((root.clone(), true));
             drive_names[slot].push(crate::places::drive_name(&d));
@@ -11330,15 +11333,7 @@ impl FolderView {
                                 .min_w_0()
                                 .gap_2()
                                 .items_center()
-                                .child({
-                                    let picture = pack_icon(cx, places::drive_icon_names(d.kind), 20.).or(shell_icon);
-                                    let dot = drive_dot.filter(|_| picture.is_some());
-                                    div()
-                                        .relative()
-                                        .flex_shrink_0()
-                                        .child(home_icon(picture, places::drive_icon(&d), 20., (!windows_file_explorer_theme || drive_dot.is_some()).then_some(drive_color)))
-                                        .when_some(dot, |el, c| el.child(crate::tags::corner_dot(c, p.card_bg)))
-                                })
+                                .child(home_icon(pack_icon(cx, places::drive_icon_names(d.kind), 20.).or(shell_icon), places::drive_icon(&d), 20., (!windows_file_explorer_theme).then_some(drive_color)))
                                 .child(
                                     div()
                                         .id(("drive-name", i))
@@ -11399,15 +11394,7 @@ impl FolderView {
                         h_flex()
                             .gap_3()
                             .items_center()
-                            .child({
-                                    let picture = pack_icon(cx, places::drive_icon_names(d.kind), 28.).or(shell_icon);
-                                    let dot = drive_dot.filter(|_| picture.is_some());
-                                    div()
-                                        .relative()
-                                        .flex_shrink_0()
-                                        .child(home_icon(picture, places::drive_icon(&d), 28., (!windows_file_explorer_theme || drive_dot.is_some()).then_some(drive_color)))
-                                        .when_some(dot, |el, c| el.child(crate::tags::corner_dot(c, p.card_bg)))
-                                })
+                            .child(home_icon(pack_icon(cx, places::drive_icon_names(d.kind), 28.).or(shell_icon), places::drive_icon(&d), 28., (!windows_file_explorer_theme).then_some(drive_color)))
                             .child(
                                 // (min_w_0 and the ellipsis: a long network drive name (a share name with its server) pushed
                                 // the bar and the usage button out of the card)
@@ -15517,7 +15504,7 @@ mod recent_sort_tests {
     use std::path::PathBuf;
 
     fn r(name: &str, size: Option<u64>) -> Recent {
-        Recent { name: name.into(), target: PathBuf::from(name), used_ms: 0, is_dir: size.is_none(), size, created_ms: None }
+        Recent { name: name.into(), target: PathBuf::from(name), used_ms: 0, is_dir: size.is_none(), size, created_ms: None, hidden: false }
     }
 
     #[test]
