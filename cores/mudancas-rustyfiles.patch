@@ -1,0 +1,1710 @@
+diff --git a/crates/rf-app/locales/pt-BR.json b/crates/rf-app/locales/pt-BR.json
+index 329ba1a..a415561 100644
+--- a/crates/rf-app/locales/pt-BR.json
++++ b/crates/rf-app/locales/pt-BR.json
+@@ -1,6 +1,12 @@
+ {
++ "7bc5955a": "Enquanto toca um vídeo ou música, a ilha direita mostra o nome ao lado dos ícones da bandeja, com botões de anterior, play/pause e próxima. Clicar no nome abre a central de controle.",
++ "937750f8": "Mídia tocando no Dock",
++ "0835f5f3": "A parte da barra que passar deste ponto fica amarela; o resto continua na cor da unidade.",
++ "2362d9d5": "Amarelo na barra de uso",
+  "29b4f21c": "Texto a localizar",
++ "458fd505": "Vermelho na barra de uso",
+  "5355b0c4": "Substituir por",
++ "86cae4ca": "A parte da barra que passar deste ponto fica vermelha.",
+  "b0f51aaf": "Férias_{n:03}",
+  "eab759d6": "Prefixo",
+  "75622123": "Sufixo",
+@@ -3568,5 +3574,12 @@
+  "6fe48a88": "Encerrar a sessão agora?",
+  "ee713f98": "O rustyfiles se torna o shell do Windows quando você encerra a sessão e entra novamente. Salve antes o seu trabalho aberto.",
+  "bbecf93b": "Renomear um item novo imediatamente",
+- "11bab896": "Depois de criar um novo arquivo ou pasta, abrir o nome para edição na hora, com o nome selecionado. Desativado: o item novo só fica selecionado."
++ "11bab896": "Depois de criar um novo arquivo ou pasta, abrir o nome para edição na hora, com o nome selecionado. Desativado: o item novo só fica selecionado.",
++ "840e8325": "Cor dos discos externos",
++ "4e4b4d03": "Cor normal",
++ "5665cfc6": "Cor dos discos internos",
++ "2cd8138f": "A cor da barra de espaço e do ícone dos discos do próprio computador. Os ícones do Windows continuam com as cores deles.",
++ "b74eb696": "A cor da barra de espaço e do ícone de HDs, SSDs e pendrives USB. Os ícones do Windows continuam com as cores deles.",
++ "5b3998b2": "Botão da Visão de Tarefas",
++ "341ab734": "Um botão ao lado do logotipo do Iniciar abre a Visão de Tarefas do Windows: as janelas abertas e as áreas de trabalho virtuais. Outro clique fecha."
+ }
+\ No newline at end of file
+diff --git a/crates/rf-app/src/clip_panel.rs b/crates/rf-app/src/clip_panel.rs
+index 9dfe685..a737cc0 100644
+--- a/crates/rf-app/src/clip_panel.rs
++++ b/crates/rf-app/src/clip_panel.rs
+@@ -533,7 +533,7 @@ impl Render for ClipPanel {
+             return div().size_full().into_any_element();
+         }
+         let dark = crate::settings::effective_dark();
+-        let pal = Palette { mix: if dark { 0.0 } else { 1.0 } };
++        let pal = Palette { mix: if dark { 0.0 } else { 1.0 }, solid: false };
+         let fill = glass_watch::dock_panel_fill(dark, self.popup.as_ref().is_none_or(|g| g.fallback()));
+         let (text, secondary) = (pal.text().hsla(), pal.text_secondary().hsla());
+         let (hover, pressed, field) = (pal.hover_fill().hsla(), pal.press_plate().hsla(), pal.field_fill().hsla());
+diff --git a/crates/rf-app/src/dock/backdrop.rs b/crates/rf-app/src/dock/backdrop.rs
+index d4718b4..8109903 100644
+--- a/crates/rf-app/src/dock/backdrop.rs
++++ b/crates/rf-app/src/dock/backdrop.rs
+@@ -231,7 +231,7 @@ impl IslandGlass {
+     /// The colours the island paints with at `now_ms`: the system's while the glass is not running, otherwise those that suit what
+     /// is behind it, eased from one look to the other.
+     pub fn palette(&self, now_ms: u64) -> Palette {
+-        Palette { mix: self.tone.mix(now_ms) }
++        Palette { mix: self.tone.mix(now_ms), solid: self.plain }
+     }
+ 
+     /// The tone the island is going to (or is at): true is the dark glass with light text. A panel that opens above the island takes
+diff --git a/crates/rf-app/src/dock/empty.rs b/crates/rf-app/src/dock/empty.rs
+index 1f534ec..a29c9a6 100644
+--- a/crates/rf-app/src/dock/empty.rs
++++ b/crates/rf-app/src/dock/empty.rs
+@@ -23,12 +23,17 @@ pub fn left_controls_secondary(search: rf_win::dock::monitors::Search) -> Vec<Bo
+     let y = |h: f32| (SIDE_HEIGHT - h) / 2.0;
+     let logo = [plan::SIDE_PAD, y(plan::LOGO), plan::LOGO, plan::LOGO];
+     // (the search as the setting shows it: none when it is hidden, see `plan::shown_search`)
++    let mut out = vec![logo];
++    if plan::task_view_on() {
++        out.push([plan::SIDE_PAD + plan::LOGO + plan::TASK_VIEW_GAP, y(plan::TASK_VIEW), plan::TASK_VIEW, plan::TASK_VIEW]);
++    }
+     let (w, h) = match plan::shown_search(search) {
+         Some(Search::Field) => (plan::SEARCH_W, plan::SEARCH_H),
+         Some(Search::Button) => (plan::SEARCH_BUTTON, plan::SEARCH_BUTTON),
+-        None => return vec![logo],
++        None => return out,
+     };
+-    vec![logo, [plan::SIDE_PAD + plan::LOGO + plan::LOGO_GAP, y(h), w, h]]
++    out.push([plan::search_left(), y(h), w, h]);
++    out
+ }
+ 
+ /// A secondary monitor's right island's controls: the clock and, when there is one, the bell, in the order and at the distances
+diff --git a/crates/rf-app/src/dock/grow_head.rs b/crates/rf-app/src/dock/grow_head.rs
+index 871f8bc..fdc0285 100644
+--- a/crates/rf-app/src/dock/grow_head.rs
++++ b/crates/rf-app/src/dock/grow_head.rs
+@@ -122,7 +122,7 @@ pub fn layout_with_field(island: Rect, panel: Rect, grown: Rect, unit: f32, scal
+     let content_top = HEAD_H + page::SECTION_GAP;
+     let content_bottom = ((panel.bottom - grown.top) as f32 / s).max(content_top);
+     let field_h = plan::SEARCH_H * k;
+-    let field_x = (island.left - grown.left) as f32 / s + plan::SEARCH_LEFT * k;
++    let field_x = (island.left - grown.left) as f32 / s + plan::search_left() * k;
+     let field_w = field_units * k;
+     // (the launchers stand at the island's right end, after the weather: the field stops at their left edge, gap included)
+     let row_right = if pins_room > 0.0 {
+diff --git a/crates/rf-app/src/dock/host.rs b/crates/rf-app/src/dock/host.rs
+index eb524dc..24565ef 100644
+--- a/crates/rf-app/src/dock/host.rs
++++ b/crates/rf-app/src/dock/host.rs
+@@ -121,6 +121,8 @@ pub struct Prefs {
+     pub search: crate::settings::DockSearch,
+     /// Start is the main screen's only (`Settings::dock_start_main_only`).
+     pub start_main_only: bool,
++    /// The Task View button beside the logo (`Settings::dock_task_view`).
++    pub task_view: bool,
+     /// The dock hides at the bottom edge until the pointer reaches it.
+     pub autohide: bool,
+     /// The islands on a solid fill, without glass.
+@@ -174,6 +176,7 @@ impl Prefs {
+             status: [s.dock_status_order.clone(), s.dock_status_hidden.clone()],
+             search: s.dock_search,
+             start_main_only: s.dock_start_main_only,
++            task_view: s.dock_task_view,
+             autohide: s.dock_autohide,
+             opaque: s.dock_opaque || s.dock_performance,
+             window_titles: super::thin::titles_wanted(s),
+@@ -243,7 +246,7 @@ pub fn changes(old: &Prefs, new: &Prefs) -> Changes {
+         side: old.side_tall != new.side_tall || old.radius != new.radius || old.edge_gap != new.edge_gap || old.position != new.position || old.apps_left != new.apps_left || old.left_centre != new.left_centre,
+         side_size: old.side_same != new.side_same || old.side_size != new.side_size,
+         status: old.status != new.status || old.position != new.position,
+-        search: old.search != new.search || old.start_main_only != new.start_main_only || old.position != new.position,
++        search: old.search != new.search || old.start_main_only != new.start_main_only || old.task_view != new.task_view || old.position != new.position,
+         autohide: old.autohide != new.autohide,
+         opaque: old.effective_plain() != new.effective_plain(),
+         magnify: old.magnify != new.magnify,
+@@ -2370,42 +2373,31 @@ fn wake_glass_poll(cx: &mut App) {
+     .detach();
+ }
+ 
+-/// The "solid background" switch changed (issue 113): every island's glass goes away or comes back, and the islands paint again.
++/// Brings every island to the fill it should have now ([`solid_island`]): solid with the "solid background" switch (issue 113), and
++/// with "the bar turns opaque for maximized windows" on the monitor that has one, like the taskbar in TranslucentTB's normal mode;
++/// glass otherwise. Called when the settings change, whatever they turned off, and whenever a maximised window came or went.
++///
+ /// The glass changes first and the windows are asked to paint after it, so `frame_palette` never paints the stale opposite state
+ /// (PR 1423); both from a task of the message loop, as every glass call here is made (see the module docs: letting go of the glass
+ /// engine and attaching it again restyle the window, and inside an update of the app GPUI could not take the messages that brings).
+-fn apply_opaque(cx: &mut App) {
+-    let Some(on) = cx.try_global::<Host>().map(|h| h.prefs.effective_plain()) else { return };
+-    set_plain(cx, on);
+-}
+-
+-/// The islands go plain (no glass) while the bar's "hide when maximized" switch is on and a window is maximized: opaque, like the
+-/// taskbar in TranslucentTB's normal mode, and glass again in the background. Called whenever that state may have changed.
+ pub(super) fn sync_plain(cx: &mut App) {
+-    let Some((opaque, hide, zoomed)) = cx.try_global::<Host>().map(|h| {
+-        (h.prefs.effective_plain(), h.prefs.hide_maximized, h.docks.iter().any(|d| super::thin::is_zoomed_on(d.id, cx)))
+-    }) else {
+-        return;
+-    };
+-    let on = opaque || (hide && zoomed);
+-    if super::look::plain() == on {
++    let Some(opaque) = cx.try_global::<Host>().map(|h| h.prefs.effective_plain()) else { return };
++    // (the dock's popups follow the switch alone)
++    if super::look::plain() == opaque && plain_changes(cx).is_empty() {
+         return;
+     }
+-    set_plain(cx, on);
+-}
+-
+-/// Turns every island's glass off (plain) or back on; the windows paint again afterwards.
+-fn set_plain(cx: &mut App, on: bool) {
+-    let Some(host) = cx.try_global::<Host>() else { return };
+-    super::look::set_plain(on);
+-    let glasses: Vec<Rc<RefCell<IslandGlass>>> = host.docks.iter().flat_map(|d| d.placed.iter().map(|p| p.glass.clone())).collect();
++    super::look::set_plain(opaque);
+     cx.spawn(async move |cx| {
+-        for g in glasses {
++        // (worked out again here: what was wanted when the task was asked for may have changed since)
++        let changed = cx.update(|cx| plain_changes(cx));
++        let mut back = false;
++        for (g, on) in changed {
+             g.borrow_mut().set_plain(on);
++            back |= !on;
+         }
+         let _ = cx.update(|cx| {
+             crate::shell::cover::refresh_dock_windows(cx);
+-            if !on {
++            if back {
+                 wake_glass_poll(cx);
+             }
+         });
+@@ -2413,9 +2405,28 @@ fn set_plain(cx: &mut App, on: bool) {
+     .detach();
+ }
+ 
++/// The islands whose fill is not the one they should have now, each with whether it should be solid.
++fn plain_changes(cx: &App) -> Vec<(Rc<RefCell<IslandGlass>>, bool)> {
++    let Some(host) = cx.try_global::<Host>() else { return Vec::new() };
++    let mut out = Vec::new();
++    for d in &host.docks {
++        let on = solid_island(&host.prefs, super::thin::is_zoomed_on(d.id, cx));
++        out.extend(d.placed.iter().filter(|p| p.glass.borrow().plain() != on).map(|p| (p.glass.clone(), on)));
++    }
++    out
++}
++
++/// Whether the islands of one monitor's dock paint a solid fill. "The bar turns opaque for maximized windows" is a part of the bar:
++/// it counts only while there is one (a backdrop is chosen and windows stop above the dock), and only on the monitor where a window
++/// is maximised (`zoomed`). It used to count for every monitor, so a window maximised on the second screen took the glass from
++/// the first one's dock too. Pure.
++fn solid_island(prefs: &Prefs, zoomed: bool) -> bool {
++    prefs.effective_plain() || (prefs.hide_maximized && prefs.maximized_backdrop.is_on() && prefs.reserve && zoomed)
++}
++
+ /// The "dock opacity" slider changed: every island's glass tint and fallback fill follow the override (`None` = shipped defaults, with
+ /// `0%` suppressing the glass shape), and the islands paint again. Runs the glass update from a message-loop task and repaints at
+-/// the end of that task (like [`apply_opaque`]) so `frame_palette` never paints the stale state.
++/// the end of that task (like [`sync_plain`]) so `frame_palette` never paints the stale state.
+ fn apply_opacity(cx: &mut App) {
+     let Some(host) = cx.try_global::<Host>() else { return };
+     let op = host.prefs.opacity;
+@@ -2706,9 +2717,6 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
+     if ch.autohide {
+         sync_autohide(cx);
+     }
+-    if ch.opaque {
+-        apply_opaque(cx);
+-    }
+     if ch.magnify {
+         // The middle and left islands draw the new strength at once. Without this the last magnified frame stays on show while the
+         // pointer moves with magnification off and no new frame is asked for (issue 2431).
+@@ -2731,6 +2739,7 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
+         // every monitor's left island is drawn again and tells its new width
+         super::plan::set_search_mode(new.search);
+         super::plan::set_start_main_only(new.start_main_only);
++        super::plan::set_task_view(new.task_view);
+         for island in left_islands(cx) {
+             island.update(cx, |v, cx| v.search_setting_changed(cx));
+         }
+@@ -2804,6 +2813,8 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
+     super::gaps::on_settings(cx);
+     super::bin_feed::on_settings(cx);
+     super::band_backdrop::on_settings(cx);
++    // (also when the bar was just switched off: its host is gone then, and nothing else would give the islands their glass back)
++    sync_plain(cx);
+     super::hyperisland::on_settings(cx);
+     if repaint {
+         cx.refresh_windows();
+@@ -2996,6 +3007,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
+     // (before the islands are made: their widths depend on it)
+     super::plan::set_search_mode(prefs.search);
+     super::plan::set_start_main_only(prefs.start_main_only);
++    super::plan::set_task_view(prefs.task_view);
+     let (tx, mut events) = futures::channel::mpsc::unbounded::<SystemEvent>();
+     let system = match DockSystem::start(move |e| {
+         let _ = tx.unbounded_send(e);
+@@ -3384,8 +3396,22 @@ mod tests {
+         assert!(!region_differs(Some(&[]), &[]));
+     }
+ 
++    #[test]
++    fn only_the_monitor_with_a_maximised_window_turns_opaque_and_only_with_the_bar() {
++        let mut p = prefs(true, "");
++        p.hide_maximized = true;
++        assert!(!solid_island(&p, true), "the bar is off: the switch left on does nothing");
++        p.maximized_backdrop = crate::settings::DockMaximizedBackdrop::MergeBar;
++        assert!(solid_island(&p, true));
++        assert!(!solid_island(&p, false), "another monitor's window does not count");
++        p.reserve = false;
++        assert!(!solid_island(&p, true), "no bar while windows go under the dock");
++        p.opaque = true;
++        assert!(solid_island(&p, false), "the solid background is for every monitor");
++    }
++
+     fn prefs(reserve: bool, city: &str) -> Prefs {
+-        Prefs { reserve, maximized_backdrop: Default::default(), backdrop_always: false, hide_maximized: false, position: rf_win::dock::layout::DockEdge::Bottom, city: city.into(), location: false, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, pins_left: false, apps_left: false, left_centre: None, side_tall: false, side_same: true, side_size: 100, status: Default::default(), search: Default::default(), start_main_only: false, autohide: false, opaque: false, window_titles: false, opacity: None, app_theme: false, theme_solid: false, popup_no_glass: false, radius: 24, edge_gap: 4, magnify: crate::settings::DockMagnify::Full, text_color: None, pins_main_only: false }
++        Prefs { reserve, maximized_backdrop: Default::default(), backdrop_always: false, hide_maximized: false, position: rf_win::dock::layout::DockEdge::Bottom, city: city.into(), location: false, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, pins_left: false, apps_left: false, left_centre: None, side_tall: false, side_same: true, side_size: 100, status: Default::default(), search: Default::default(), start_main_only: false, task_view: false, autohide: false, opaque: false, window_titles: false, opacity: None, app_theme: false, theme_solid: false, popup_no_glass: false, radius: 24, edge_gap: 4, magnify: crate::settings::DockMagnify::Full, text_color: None, pins_main_only: false }
+     }
+ 
+     #[test]
+diff --git a/crates/rf-app/src/dock/left.rs b/crates/rf-app/src/dock/left.rs
+index 9290c99..35e6e7b 100644
+--- a/crates/rf-app/src/dock/left.rs
++++ b/crates/rf-app/src/dock/left.rs
+@@ -388,7 +388,7 @@ impl LeftIsland {
+     fn wanted_length(&self, cx: &App) -> f32 {
+         if !super::host::vertical(cx) { return self.width(); }
+         let search = plan::shown_search(self.search).is_some();
+-        2.0 * plan::SIDE_PAD + plan::LOGO
++        2.0 * plan::SIDE_PAD + plan::LOGO + plan::task_view_part()
+             + if search { plan::LOGO_GAP + plan::SEARCH_BUTTON } else { 0.0 }
+             + if self.weather.is_some() { plan::WEATHER_GAP + 36.0 } else { 0.0 }
+             + pins_extra(self.pins_n)
+@@ -696,6 +696,30 @@ impl Render for LeftIsland {
+         let shown = plan::shown_search(self.search);
+         // (issue 907: "Start only on the main screen" leaves the button off the other screens' docks, the vertical dock aside)
+         let show_logo = vertical || self.mon.is_home() || plan::secondary_logo(shown);
++        // Task View beside the logo (`dock_task_view`): Windows' own, so a click is Win+Tab. Its press and its right click are told from
++        // the glass like the search's (`empty.rs::left_controls`)
++        let task_view = (show_logo && plan::task_view_on()).then(|| {
++            let hover = pal.hover_fill().hsla();
++            div()
++                .id("dock-task-view")
++                .when(!vertical, |d| d.ml(px(plan::TASK_VIEW_GAP * k)))
++                .when(vertical, |d| d.mt(px(plan::TASK_VIEW_GAP * k)))
++                .size(px(plan::TASK_VIEW * k))
++                .flex_shrink_0()
++                .flex()
++                .items_center()
++                .justify_center()
++                .rounded(px(8. * k))
++                .cursor_pointer()
++                .hover(move |s| s.bg(hover))
++                .active(move |s| s.bg(plate))
++                .child(Icon::new(L::Layers).size(px(20. * k)).text_color(pal.text().hsla()))
++                .on_click(|ev, _, _| {
++                    if is_left_click(ev) && !rf_win::dock::triggers::task_view() {
++                        log::warn!("dock: Task View: Windows did not take Win+Tab");
++                    }
++                })
++        });
+         let button = vertical || shown == Some(Search::Button);
+         let search = shown.is_some().then(|| h_flex()
+             .id("dock-search")
+@@ -881,7 +905,7 @@ impl Render for LeftIsland {
+             // the desktop, or the Start panel, whose classic apps are dragged as their shortcut files). The island lights up under it.
+             .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(drop_fill).rounded(px(rf_win::dock::layout::radius() * k)))
+             .on_drop(cx.listener(|_, paths: &ExternalPaths, _, cx| super::own_pins::pin_left_paths(paths.paths().to_vec(), cx)))
+-            .child(h_flex().size_full().when(!vertical, |d| d.px(px(plan::SIDE_PAD * k))).when(vertical, |d| d.flex_col().py(px(plan::SIDE_PAD * k))).items_center().when(show_logo, |d| d.child(logo)).children(search).children(weather).children(launchers))
++            .child(h_flex().size_full().when(!vertical, |d| d.px(px(plan::SIDE_PAD * k))).when(vertical, |d| d.flex_col().py(px(plan::SIDE_PAD * k))).items_center().when(show_logo, |d| d.child(logo)).children(task_view).children(search).children(weather).children(launchers))
+     }
+ }
+ 
+diff --git a/crates/rf-app/src/dock/look.rs b/crates/rf-app/src/dock/look.rs
+index e76d438..03f162f 100644
+--- a/crates/rf-app/src/dock/look.rs
++++ b/crates/rf-app/src/dock/look.rs
+@@ -37,13 +37,15 @@ impl Tint {
+ #[derive(Clone, Copy, Debug, PartialEq)]
+ pub struct Palette {
+     pub mix: f32,
++    /// This island has no glass by choice (see `host::sync_plain`): its own fill is opaque.
++    pub solid: bool,
+ }
+ 
+ impl Palette {
+     /// A palette at rest in the dark look (`true`) or the light one.
+     #[cfg(test)]
+     pub fn of(dark: bool) -> Palette {
+-        Palette { mix: if dark { 0.0 } else { 1.0 } }
++        Palette { mix: if dark { 0.0 } else { 1.0 }, solid: false }
+     }
+ 
+     fn pick(self, f: impl Fn(bool) -> Tint) -> Tint {
+@@ -51,7 +53,7 @@ impl Palette {
+     }
+ 
+     pub fn fallback_fill(self) -> Tint {
+-        self.pick(fallback_fill)
++        self.pick(|dark| fallback_fill_with(dark, self.solid || plain()))
+     }
+ 
+     pub fn text(self) -> Tint {
+@@ -216,15 +218,20 @@ fn fallback_fill_for(dark: bool, glass_available: bool, plain: bool, opacity: Op
+ 
+ /// The island's own fill, painted while the glass is not running (starting, failed) or "solid background" is on.
+ /// Keeps "solid background" fully opaque unless the user explicitly adjusted the opacity slider.
++#[cfg(test)]
+ pub fn fallback_fill(dark: bool) -> Tint {
++    fallback_fill_with(dark, plain())
++}
++
++fn fallback_fill_with(dark: bool, plain: bool) -> Tint {
+     if follows_app_theme() {
+-        let plain = !crate::settings::glass_available() || plain();
++        let plain = !crate::settings::glass_available() || plain;
+         let p = app_theme(dark);
+         let (rgb, _) = solid_bar_rgb(&p);
+         let alpha = if plain { opacity().map_or(1.0, |v| f32::from(v.min(100)) / 100.0) } else { 0.82 };
+         return Tint::new(rgb, alpha);
+     }
+-    fallback_fill_for(dark, crate::settings::glass_available(), plain(), opacity())
++    fallback_fill_for(dark, crate::settings::glass_available(), plain, opacity())
+ }
+ 
+ pub fn text(dark: bool) -> Tint {
+@@ -447,7 +454,7 @@ mod tests {
+         assert_eq!(Palette::of(false).text(), text(false));
+         assert_eq!(Palette::of(true).fallback_fill(), fallback_fill(true));
+         assert_eq!(Palette::of(false).running_dot(true), running_dot(false, true));
+-        let mid = Palette { mix: 0.5 }.text();
++        let mid = Palette { mix: 0.5, solid: false }.text();
+         let (d, l) = (text(true), text(false));
+         assert!(mid.rgb > l.rgb && mid.rgb < d.rgb, "between the dark text colour and the light one: {:06x}", mid.rgb);
+         assert!(mid.alpha > l.alpha.min(d.alpha) - 1e-6 && mid.alpha < d.alpha.max(l.alpha) + 1e-6);
+diff --git a/crates/rf-app/src/dock/own_pins.rs b/crates/rf-app/src/dock/own_pins.rs
+index 320bb03..eb4d7b7 100644
+--- a/crates/rf-app/src/dock/own_pins.rs
++++ b/crates/rf-app/src/dock/own_pins.rs
+@@ -26,6 +26,24 @@ pub fn path() -> Option<PathBuf> {
+ /// The pins the island shows: the dock's own list when it is in force, else the Windows taskbar's. Blocks (disk, the shell): a worker
+ /// thread.
+ pub fn effective_pins() -> Vec<PinnedApp> {
++    let mut pins = listed_pins();
++    // rustyfiles' own pin wears the icon the user gave the app (Settings > Appearance), as its windows do: with the program's own, the
++    // picture changed every time its last window was closed
++    if let Some(icon) = crate::settings::Settings::load_readonly().and_then(|s| s.app_icon).filter(|i| std::path::Path::new(i).exists())
++        && let Ok(me) = std::env::current_exe()
++    {
++        wear_app_icon(&mut pins, &me.to_string_lossy().to_lowercase(), &icon);
++    }
++    pins
++}
++
++fn wear_app_icon(pins: &mut [PinnedApp], me: &str, icon: &str) {
++    for pin in pins.iter_mut().filter(|p| p.exe.as_deref() == Some(me)) {
++        pin.icon = rf_win::dock::IconSource::File(PathBuf::from(icon));
++    }
++}
++
++fn listed_pins() -> Vec<PinnedApp> {
+     // the list the island showed last; it stays while the file cannot be read for a moment
+     static LAST_OWN: std::sync::Mutex<Option<Vec<PinnedApp>>> = std::sync::Mutex::new(None);
+     let Some(p) = path() else { return rf_win::dock::pins::read_pins() };
+diff --git a/crates/rf-app/src/dock/plan.rs b/crates/rf-app/src/dock/plan.rs
+index 16ef6ff..e203969 100644
+--- a/crates/rf-app/src/dock/plan.rs
++++ b/crates/rf-app/src/dock/plan.rs
+@@ -32,6 +32,31 @@ pub const FIELD_GAP: f32 = 8.0;
+ pub const SEARCH_TEXT_ROOM: f32 = SEARCH_W - 2.0 * FIELD_PAD_X - FIELD_ICON - FIELD_GAP;
+ /// Where the search field's left edge is, from the island's left edge: the padding, the logo and the gap.
+ pub const SEARCH_LEFT: f32 = SIDE_PAD + LOGO + LOGO_GAP;
++/// The Task View button beside the logo: as big as it, a little closer to it than the search is.
++pub const TASK_VIEW: f32 = LOGO;
++pub const TASK_VIEW_GAP: f32 = 4.0;
++
++/// Whether the Task View button is shown (`Settings::dock_task_view`), as the dock process runs it (set by the host, like the search's
++/// mode).
++static TASK_VIEW_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++pub fn set_task_view(on: bool) {
++    TASK_VIEW_ON.store(on, std::sync::atomic::Ordering::Relaxed);
++}
++
++pub fn task_view_on() -> bool {
++    TASK_VIEW_ON.load(std::sync::atomic::Ordering::Relaxed)
++}
++
++/// What the Task View button adds after the logo, its gap with it; 0 while it is off. It stands only where the logo does.
++pub fn task_view_part() -> f32 {
++    if task_view_on() { TASK_VIEW_GAP + TASK_VIEW } else { 0.0 }
++}
++
++/// Where the search begins, from the island's edge, on an island with the logo.
++pub fn search_left() -> f32 {
++    SEARCH_LEFT + task_view_part()
++}
+ /// Gap between the search field and the weather.
+ pub const WEATHER_GAP: f32 = 12.0;
+ /// The weather picture and the gap before the temperature.
+@@ -83,7 +108,7 @@ pub fn left_width_with(search: Option<rf_win::dock::monitors::Search>, temp: Opt
+         Some(Search::Button) => LOGO_GAP + SEARCH_BUTTON,
+         None => 0.0,
+     };
+-    SIDE_PAD + LOGO + search_part + temp.map_or(0.0, |t| WEATHER_GAP + weather_width_lines(t, condition)) + SIDE_PAD
++    SIDE_PAD + LOGO + task_view_part() + search_part + temp.map_or(0.0, |t| WEATHER_GAP + weather_width_lines(t, condition)) + SIDE_PAD
+ }
+ 
+ /// The search setting as the dock process runs it (0 field, 1 icon, 2 hidden; set from the settings by the host).
+@@ -362,6 +387,21 @@ pub fn right_width_for(lines: &ClockLines, buttons: usize) -> f32 {
+ pub const SHOW_DESKTOP_W: f32 = 10.0;
+ pub const SHOW_DESKTOP_EXTRA: f32 = RIGHT_GAP + SHOW_DESKTOP_W;
+ 
++/// What is playing, between the tray strip and the island's own buttons (`RightIsland::media_row`): the room of its name, and a
++/// button's side.
++pub const MEDIA_NAME_W: f32 = 124.0;
++pub const MEDIA_BUTTON: f32 = 28.0;
++
++/// What the playing media takes of the island's length, with the separator and its gaps after it. The name keeps its room whatever it
++/// says, so that the island does not change its width with every song; on a vertical dock there is no name. Pure.
++pub fn media_block(shown: bool, vertical: bool) -> f32 {
++    if !shown {
++        return 0.0;
++    }
++    let name = if vertical { 0.0 } else { MEDIA_NAME_W + RIGHT_GAP };
++    name + 3.0 * MEDIA_BUTTON + RIGHT_SEP_GAP + SEPARATOR_WIDTH + RIGHT_SEP_GAP
++}
++
+ /// What `buttons` of the island's own buttons take, with the separator and its gaps after them. Nothing for none.
+ pub fn status_block(buttons: usize) -> f32 {
+     if buttons == 0 { 0.0 } else { buttons as f32 * BUTTON + (buttons - 1) as f32 * RIGHT_GAP + RIGHT_SEP_GAP + SEPARATOR_WIDTH + RIGHT_SEP_GAP }
+@@ -381,7 +421,7 @@ pub fn secondary_lengths(vertical: bool, search: rf_win::dock::monitors::Search,
+         return (left_width_secondary(search), right_width_secondary(clock_width, bell));
+     }
+     let button = if shown_search(search).is_some() { LOGO_GAP + SEARCH_BUTTON } else { 0.0 };
+-    (2.0 * SIDE_PAD + LOGO + button, right_width_secondary(CLOCK_H, bell))
++    (2.0 * SIDE_PAD + LOGO + task_view_part() + button, right_width_secondary(CLOCK_H, bell))
+ }
+ 
+ // ---- the middle island
+diff --git a/crates/rf-app/src/dock/right.rs b/crates/rf-app/src/dock/right.rs
+index 6edb2b1..8074b6d 100644
+--- a/crates/rf-app/src/dock/right.rs
++++ b/crates/rf-app/src/dock/right.rs
+@@ -23,6 +23,7 @@ use std::cell::RefCell;
+ use std::rc::Rc;
+ use std::time::Duration;
+ 
++use futures::StreamExt as _;
+ use gpui_kit::assets::IconName as L;
+ use gpui_kit::component::{Icon, h_flex, v_flex};
+ use gpui_kit::prelude::FluentBuilder as _;
+@@ -32,6 +33,7 @@ use rf_win::dock::monitors::Content;
+ use rf_win::dock::panel as geo;
+ use rf_win::dock::status_order::{self, Status};
+ use rf_win::dock::tray_strip::{self as ts, PointerButton, Press, Step};
++use rf_win::sysstatus::media::{self, Media, MediaSession, Transport};
+ 
+ use super::backdrop::IslandGlass;
+ use super::host::{Kind, MonId};
+@@ -69,6 +71,9 @@ pub struct RightIsland {
+     ime_icons: std::collections::HashMap<String, Option<std::sync::Arc<RenderImage>>>,
+     /// A part of a wheel notch turned over the volume symbol and not used yet (a touchpad turns in small parts).
+     vol_rest: f32,
++    /// What is playing (`dock_media`): the follower with the task that brings its news, and the session shown. The primary monitor's.
++    media: Option<(Media, Task<()>)>,
++    playing: Option<MediaSession>,
+ }
+ 
+ /// A button held on one of the island's own buttons, from the press to the release.
+@@ -160,9 +165,10 @@ impl RightIsland {
+             })
+             .detach();
+         }
+-        let mut island = RightIsland { glass, mon, content, lines, seconds: clock_seconds_on(cx), clock_task: None, reported, tray_extra: 0.0, focus: None, drives_read: false, status_press: None, lang: Default::default(), vol_rest: 0.0, tip_on: None, ime_icons: Default::default() };
++        let mut island = RightIsland { glass, mon, content, lines, seconds: clock_seconds_on(cx), clock_task: None, reported, tray_extra: 0.0, focus: None, drives_read: false, status_press: None, lang: Default::default(), vol_rest: 0.0, tip_on: None, ime_icons: Default::default(), media: None, playing: None };
+         cx.observe_global::<super::sysstate::SysState>(|_, cx| cx.notify()).detach();
+         island.start_clock(cx);
++        island.follow_media(cx);
+         island
+     }
+ 
+@@ -183,6 +189,7 @@ impl RightIsland {
+ 
+     /// The settings were read again: the seconds or the date may have been switched on or off.
+     pub fn clock_setting_changed(&mut self, cx: &mut Context<Self>) {
++        self.follow_media(cx);
+         let seconds = clock_seconds_on(cx);
+         if seconds != self.seconds {
+             self.seconds = seconds;
+@@ -192,6 +199,131 @@ impl RightIsland {
+         self.refresh_clock(cx);
+     }
+ 
++    /// Follows the system's media session while the setting is on; off, the follower and what it showed go.
++    fn follow_media(&mut self, cx: &mut Context<Self>) {
++        let on = self.mon.is_home() && cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_media);
++        if on == self.media.is_some() {
++            return;
++        }
++        if !on {
++            self.media = None;
++            self.playing = None;
++            self.drives_changed(cx);
++            return;
++        }
++        let (tx, mut rx) = futures::channel::mpsc::unbounded::<Option<MediaSession>>();
++        let follower = media::subscribe(move |s| {
++            let _ = tx.unbounded_send(s.session.clone());
++        });
++        let news = cx.spawn(async move |this, cx| {
++            while let Some(now) = rx.next().await {
++                if this.update(cx, |me, cx| me.set_playing(now, cx)).is_err() {
++                    break;
++                }
++            }
++        });
++        self.media = Some((follower, news));
++    }
++
++    /// Another track, or play turned to pause: the row follows; the first one and the end of the last also change the island's width.
++    fn set_playing(&mut self, now: Option<MediaSession>, cx: &mut Context<Self>) {
++        // (the cover is not drawn here: only the control centre's card has one)
++        let now = now.map(|s| MediaSession { artwork: None, ..s });
++        if now != self.playing {
++            self.playing = now;
++            self.drives_changed(cx);
++        }
++    }
++
++    /// What the playing media takes of the island's length (dock units; 0 while nothing has a media session).
++    fn media_extra(&self, cx: &App) -> f32 {
++        plan::media_block(self.playing.is_some(), super::host::vertical(cx))
++    }
++
++    /// The media row's box without its separator, dock units from the glass's top left corner.
++    fn media_box(&self, cx: &App) -> Option<[f32; 4]> {
++        let extra = self.media_extra(cx);
++        let length = extra - 2.0 * plan::RIGHT_SEP_GAP - rf_win::dock::layout::SEPARATOR_WIDTH;
++        (extra > 0.0).then(|| [plan::SIDE_PAD + self.tray_extra, (rf_win::dock::layout::SIDE_HEIGHT - plan::BUTTON) / 2.0, length, plan::BUTTON])
++    }
++
++    /// The media row stands between the tray strip (its first `cells` boxes) and the island's own buttons: what follows is further on.
++    fn after_media(&self, mut controls: Vec<[f32; 4]>, cells: usize, cx: &App) -> Vec<[f32; 4]> {
++        let extra = self.media_extra(cx);
++        for b in controls.iter_mut().skip(cells) {
++            b[0] += extra;
++        }
++        controls
++    }
++
++    /// The two lines of the row: the title and the artist, with the program's name for the one that is missing.
++    fn media_lines(s: &MediaSession) -> (String, String) {
++        if s.title.trim().is_empty() {
++            (s.app.clone(), String::new())
++        } else {
++            (s.title.clone(), if s.artist.trim().is_empty() { s.app.clone() } else { s.artist.clone() })
++        }
++    }
++
++    /// What is playing, with its three buttons and the separator after them. A click on the name opens the control centre, whose card
++    /// has the cover and where the track is.
++    fn media_row(&self, pal: Palette, k: f32, vertical: bool, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
++        let s = self.playing.as_ref()?;
++        let (hover, pressed) = (pal.hover_fill().hsla(), pal.press_plate().hsla());
++        let (title, artist) = Self::media_lines(s);
++        let name = div()
++            .id("dock-media-name")
++            .w(px(plan::MEDIA_NAME_W * k))
++            .h(px(plan::BUTTON * k))
++            .mr(px(plan::RIGHT_GAP * k))
++            .px(px(6. * k))
++            .flex()
++            .flex_col()
++            .justify_center()
++            .overflow_hidden()
++            .rounded(px(8. * k))
++            .cursor_pointer()
++            .hover(move |s| s.bg(hover))
++            .active(move |s| s.bg(pressed))
++            .child(div().w_full().truncate().text_size(px(12. * k)).line_height(px(15. * k)).child(SharedString::from(title)))
++            .when(!artist.is_empty(), |d| d.child(div().w_full().truncate().text_size(px(11. * k)).line_height(px(13. * k)).text_color(pal.text_secondary().hsla()).child(SharedString::from(artist))))
++            .on_click(|_, _, cx| open_controls(cx));
++        let button = |id: &'static str, icon: L, on: bool, t: Transport, cx: &mut Context<Self>| {
++            let color = if on { pal.text().hsla() } else { pal.text_secondary().hsla().opacity(0.45) };
++            div()
++                .id(id)
++                .size(px(plan::MEDIA_BUTTON * k))
++                .flex_shrink_0()
++                .flex()
++                .items_center()
++                .justify_center()
++                .rounded(px(8. * k))
++                .when(on, |d| {
++                    d.cursor_pointer().hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed)).on_click(cx.listener(move |me, _, _, _| {
++                        if let Some((m, _)) = &me.media {
++                            m.transport(t);
++                        }
++                    }))
++                })
++                .child(Icon::new(icon).size(px(16. * k)).text_color(color))
++        };
++        let row = h_flex()
++            .id("dock-media")
++            .flex_shrink_0()
++            .items_center()
++            .when(vertical, |d| d.flex_col())
++            .on_hover(cx.listener(|me, on: &bool, _, cx| me.own_hover(OwnTip::Media, *on, cx)))
++            .on_mouse_down(MouseButton::Left, |_, _, cx| super::tray_tip::press(cx))
++            .when(!vertical, |d| d.child(name))
++            .child(button("dock-media-prev", L::SkipBack, s.can_previous, Transport::Previous, cx))
++            .child(button("dock-media-play", if s.playing { L::Pause } else { L::Play }, s.can_toggle, Transport::PlayPause, cx))
++            .child(button("dock-media-next", L::SkipForward, s.can_next, Transport::Next, cx));
++        let (gap, thin, long) = (px(plan::RIGHT_SEP_GAP * k), px(rf_win::dock::layout::SEPARATOR_WIDTH * k), px(plan::RIGHT_SEP_HEIGHT * k));
++        let line = div().flex_shrink_0().bg(pal.separator().hsla());
++        let line = if vertical { line.my(gap).h(thin).w(long) } else { line.mx(gap).w(thin).h(long) };
++        Some(h_flex().flex_shrink_0().items_center().when(vertical, |d| d.flex_col()).child(row).child(line).into_any_element())
++    }
++
+     /// The input language was read: the button follows it. A reading without a window in front keeps the name that was shown.
+     /// Returns what the island now holds.
+     fn set_language(&mut self, mut now: rf_win::inputlang::Current, cx: &mut Context<Self>) -> rf_win::inputlang::Current {
+@@ -327,7 +459,7 @@ impl RightIsland {
+         let glass = rf_win::dock::layout::edge_axes(super::host::current_glass_rect_on(self.mon, Kind::Right, cx)?, super::host::dock_edge(cx));
+         let unit = super::host::side_unit_on(self.mon, cx)?;
+         let u = |v: f32| rf_win::dock::layout::px(v, unit);
+-        Some((glass.left + u(plan::SIDE_PAD + self.tray_extra), u(plan::BUTTON + plan::RIGHT_GAP), u(plan::BUTTON), glass))
++        Some((glass.left + u(plan::SIDE_PAD + self.tray_extra + self.media_extra(cx)), u(plan::BUTTON + plan::RIGHT_GAP), u(plan::BUTTON), glass))
+     }
+ 
+     /// Where the pointer at `cursor` would put a dragged button: `None` when it is away from the island (more than the island's
+@@ -430,10 +562,10 @@ impl RightIsland {
+             let status = plan::status_block(buttons);
+             // (the clock's length along the edge is its packed lines' height, never less than the horizontal block's, issue 1932)
+             let clock = plan::vertical_height(&self.lines, plan::vertical_room(super::host::side_height_on(self.mon, cx))).max(plan::CLOCK_H);
+-            return 2.0 * plan::SIDE_PAD + status + clock + self.tray_extra + if self.content.bell { plan::RIGHT_GAP + plan::BUTTON } else { 0.0 } + if self.mon.is_home() && show_desktop_on(cx) { plan::SHOW_DESKTOP_EXTRA } else { 0.0 };
++            return 2.0 * plan::SIDE_PAD + status + clock + self.tray_extra + self.media_extra(cx) + if self.content.bell { plan::RIGHT_GAP + plan::BUTTON } else { 0.0 } + if self.mon.is_home() && show_desktop_on(cx) { plan::SHOW_DESKTOP_EXTRA } else { 0.0 };
+         }
+         if self.mon.is_home() {
+-            plan::right_width_for(&self.lines, self.status_buttons(cx).len()) + self.tray_extra + if show_desktop_on(cx) { plan::SHOW_DESKTOP_EXTRA } else { 0.0 }
++            plan::right_width_for(&self.lines, self.status_buttons(cx).len()) + self.tray_extra + self.media_extra(cx) + if show_desktop_on(cx) { plan::SHOW_DESKTOP_EXTRA } else { 0.0 }
+         } else {
+             plan::right_width_secondary(plan::clock_width(&self.lines), self.content.bell)
+         }
+@@ -580,6 +712,13 @@ impl RightIsland {
+         let point = ((f32::from(at.x) - ml) / k, (f32::from(at.y) - mt) / k);
+         let point = if super::host::vertical(cx) { (point.1, point.0) } else { point };
+         let (width, height) = (self.wanted_width(cx), super::host::side_height_on(self.mon, cx));
++        // (the playing media has its own clicks: neither the glass's menu nor its double click)
++        if let Some(b) = self.media_box(cx) {
++            let down = (height - rf_win::dock::layout::SIDE_HEIGHT) / 2.0;
++            if point.0 >= b[0] && point.0 < b[0] + b[2] && point.1 >= b[1] + down && point.1 < b[1] + down + b[3] {
++                return None;
++            }
++        }
+         let controls = self.controls(cx);
+         if super::empty::side_is_empty(width, height, &controls, point) {
+             return Some(Spot::Glass);
+@@ -600,7 +739,9 @@ impl RightIsland {
+     fn controls(&self, cx: &App) -> Vec<[f32; 4]> {
+         let clock_width = if super::host::vertical(cx) { self.vertical_clock_h(cx) } else { plan::clock_width(&self.lines) };
+         if self.mon.is_home() {
+-            let mut c = super::empty::right_controls(clock_width, super::tray_strip::shape(cx), self.tray_extra, self.status_buttons(cx).len());
++            let shape = super::tray_strip::shape(cx);
++            let cells = shape.map_or(0, |s| s.visible + usize::from(s.chevron));
++            let mut c = self.after_media(super::empty::right_controls(clock_width, shape, self.tray_extra, self.status_buttons(cx).len()), cells, cx);
+             // the "Show desktop" strip after the bell (the last box), the island's full height
+             if show_desktop_on(cx)
+                 && let Some(bell) = c.last().copied()
+@@ -642,7 +783,7 @@ impl RightIsland {
+         let (controls, first_button) = if self.mon.is_home() {
+             let shape = super::tray_strip::shape(cx);
+             let cells = shape.map_or(0, |s| s.visible + usize::from(s.chevron));
+-            (super::empty::right_controls(clock_w, shape, self.tray_extra, self.status_buttons(cx).len()), cells)
++            (self.after_media(super::empty::right_controls(clock_w, shape, self.tray_extra, self.status_buttons(cx).len()), cells, cx), cells)
+         } else {
+             (super::empty::right_controls_secondary(clock_w, self.content.bell), 0)
+         };
+@@ -665,11 +806,17 @@ impl RightIsland {
+                     _ => super::status_card::name(s).to_string(),
+                 },
+             ),
++            // (its whole name: the island shows the beginning of a long one)
++            OwnTip::Media => {
++                let (title, artist) = Self::media_lines(self.playing.as_ref()?);
++                (usize::MAX, if artist.is_empty() { title } else { format!("{title}\n{artist}") })
++            }
+             OwnTip::Clock => (clock_ix, rf_win::dock::clock::long_date().unwrap_or_else(|| self.lines.date.clone())),
+             OwnTip::Bell => (clock_ix + 1, crate::t!("Bildirimler").to_string()),
+             OwnTip::ShowDesktop => (clock_ix + 2, crate::t!("Masaüstünü göster").to_string()),
+         };
+         let b = match (which, controls.get(ix).copied()) {
++            (OwnTip::Media, _) => self.media_box(cx)?,
+             (_, Some(b)) => b,
+             // (the "Show desktop" strip is not among the controls: it stands after the bell, the island's full height)
+             (OwnTip::ShowDesktop, None) => {
+@@ -928,6 +1075,7 @@ enum OwnTip {
+     Clock,
+     Bell,
+     ShowDesktop,
++    Media,
+ }
+ 
+ impl OwnTip {
+@@ -938,6 +1086,7 @@ impl OwnTip {
+             OwnTip::Clock => 1,
+             OwnTip::Bell => 2,
+             OwnTip::ShowDesktop => 3,
++            OwnTip::Media => 0x80,
+         };
+         u64::MAX - 0x100 - n
+     }
+@@ -1244,6 +1393,9 @@ impl Render for RightIsland {
+         // the other programs' tray icons, with a thin separator after them (nothing at all without a tray source); the primary monitor's
+         let tray = if home { super::tray_strip::strip_element(pal, cx) } else { None };
+ 
++        // what is playing, between them and the island's own buttons
++        let media = self.media_row(pal, k, vertical, cx);
++
+         // (keys are listened to, and focus tracked, only while a strip is drawn)
+         let focus = tray.is_some().then(|| self.focus.get_or_insert_with(|| cx.focus_handle()).clone());
+         // the New Year's snow on the island's glass (seasonal.rs; the box is exactly the glass), none while the merged bar has it
+@@ -1270,6 +1422,7 @@ impl Render for RightIsland {
+                 .when(!vertical, |d| d.px(px(plan::SIDE_PAD * k))).when(vertical, |d| d.flex_col().py(px(plan::SIDE_PAD * k)))
+                 .items_center()
+                 .children(tray)
++                .children(media)
+                 // the island's own buttons (`status_row` above), then the separator
+                 .children(status_row)
+                 .when(!buttons.is_empty(), |d| {
+diff --git a/crates/rf-app/src/dock_page.rs b/crates/rf-app/src/dock_page.rs
+index 64a87f4..542f84f 100644
+--- a/crates/rf-app/src/dock_page.rs
++++ b/crates/rf-app/src/dock_page.rs
+@@ -746,6 +746,16 @@ pub(crate) fn entries() -> Vec<Entry> {
+             Some(t!("Başlat panelinin ya da Dock menüsünün güç menüsünde Yeniden başlat ya da Kapat seçilince onay adımı atlanır")),
+             Control::Switch(|s| s.dock_power_skip_confirmation, |s, v| s.dock_power_skip_confirmation = v),
+         ),
++        e(
++            "dock-task-view",
++            "dock_task_view",
++            Left,
++            dock,
++            L::Layers,
++            t!("Görev Görünümü düğmesi"),
++            Some(t!("Başlat logosunun yanında Windows'un Görev Görünümü'nü (açık pencereler ve sanal masaüstleri) açan bir düğme durur. Bir daha tıklamak kapatır.")),
++            Control::Switch(|s| s.dock_task_view, |s, v| s.dock_task_view = v),
++        ),
+         e(
+             "dock-search",
+             "dock_search",
+@@ -1060,6 +1070,16 @@ pub(crate) fn entries() -> Vec<Entry> {
+             Some(t!("Dock'taki zile tıklayınca Windows'un bildirim merkezi yerine rustyfiles'ın paneli açılır: diğer uygulamaların bildirimleri uygulamaya göre gruplanır, zilde bildirim varken vurgu renginde bir rozet ve bildirim sayısı görünür. Kapalıyken Windows'un bildirim merkezi açılır.")),
+             Control::Switch(|s| s.dock_own_notifications, |s, v| s.dock_own_notifications = v),
+         ),
++        e(
++            "dock-media",
++            "dock_media",
++            Right,
++            dock,
++            L::Music,
++            t!("Dock'ta çalan medya"),
++            Some(t!("Bir video ya da müzik çalarken sağ adada, tepsi simgelerinin yanında adı ile önceki, oynat/duraklat ve sonraki düğmeleri durur. Ada tıklamak denetim merkezini açar.")),
++            Control::Switch(|s| s.dock_media, |s, v| s.dock_media = v),
++        ),
+         e(
+             "dock-battery-level",
+             "dock_battery_level",
+@@ -1782,9 +1802,9 @@ mod tests {
+         // the sections hold what the page promises
+         let ids = |sec: Section| g.iter().find(|(s, _)| *s == sec).map(|(_, v)| v.iter().map(|e| e.field).collect::<Vec<_>>()).unwrap();
+         assert_eq!(ids(Section::General), ["dock_enabled", "dock_reserve", "dock_backdrop_always", "dock_maximized_backdrop", "dock_backdrop_hide_maximized", "dock_bar_app_theme", "shell_taskbar_fully_hidden", "dock_minimize_flight", "dock_position", "dock_size", "dock_side_tall", "dock_autohide", "dock_autohide_windows", "dock_autohide_delay", "dock_autohide_slide", "dock_reveal_delay", "dock_fullscreen_ignored_apps", "dock_opaque", "dock_opacity", "dock_adaptive_tone", "dock_icon_shadow", "dock_performance", "dock_show_desktop", "dock_gap_menu", "dock_edge_gap", "dock_hypertask", "dock_tray_compact", "dock_pins_left", "dock_apps_left", "dock_left_centre", "dock_left_centre_space", "dock_labels", "dock_text_color", "dock_tray_two_rows", "dock_tray_all_icons", "dock_all_monitors", "dock_magnify", "dock_lively", "dock_lock_icons", "dock_corner_radius", "dock_preview_size", "dock_scroll_volume", "dock_scroll_volume_overall", "dock_switcher_hover_selects", "dock_switcher_leave_grave", "dock_switcher_glass", "dock_start_grow"]);
+-        assert_eq!(ids(Section::Left), ["dock_own_start", "dock_start_icon", "dock_start_main_only", "dock_start_app_overview", "dock_start_recommended", "dock_start_size", "dock_power_skip_confirmation", "dock_search", "dock_search_hypersearch", "dock_win_search", "shell_clip_panel", "dock_weather_city"]);
++        assert_eq!(ids(Section::Left), ["dock_own_start", "dock_start_icon", "dock_start_main_only", "dock_start_app_overview", "dock_start_recommended", "dock_start_size", "dock_power_skip_confirmation", "dock_task_view", "dock_search", "dock_search_hypersearch", "dock_win_search", "shell_clip_panel", "dock_weather_city"]);
+         assert_eq!(ids(Section::Middle), ["dock_hyperisland", "dock_hover_previews", "dock_preview_middle_close", "dock_app_menu", "dock_thin_when_maximized", "dock_middle_low", "dock_keep_thin_on_hover", "dock_compact_when_thin", "dock_window_titles", "dock_window_title_size", "dock_apps_where", "dock_pins_main_only", "dock_hide_recycle_bin", "dock_hide_downloads", "dock_show_task_manager", "dock_running_divider", "dock_recent_apps", "dock_app_badges", "dock_attention_bounce", "dock_ignored_apps"]);
+-        assert_eq!(ids(Section::Right), ["dock_own_control_centre", "dock_volume_preview_sound", "dock_volume_mixer", "dock_volume_right_click_menu", "dock_own_calendar", "dock_calendar_url", "dock_own_notifications", "dock_battery_level", "dock_clock_seconds", "dock_clock_hide_date", "dock_language_hint"]);
++        assert_eq!(ids(Section::Right), ["dock_own_control_centre", "dock_volume_preview_sound", "dock_volume_mixer", "dock_volume_right_click_menu", "dock_own_calendar", "dock_calendar_url", "dock_own_notifications", "dock_media", "dock_battery_level", "dock_clock_seconds", "dock_clock_hide_date", "dock_language_hint"]);
+     }
+ 
+     #[test]
+diff --git a/crates/rf-app/src/folder_view.rs b/crates/rf-app/src/folder_view.rs
+index d359e6b..b926eea 100644
+--- a/crates/rf-app/src/folder_view.rs
++++ b/crates/rf-app/src/folder_view.rs
+@@ -11105,7 +11105,9 @@ impl FolderView {
+ 
+     fn render_home(&mut self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+         let places = self.places.read(cx);
+-        let pinned = places.pinned.clone();
++        let show_hidden = cx.global::<crate::settings::Settings>().show_hidden;
++        // (a hidden folder's pin only while hidden items are shown, as in the sidebar)
++        let pinned: Vec<_> = places.pinned.iter().filter(|f| places.pin_shown(&f.path, show_hidden)).cloned().collect();
+         let drives = places.drives.clone();
+         let windows_file_explorer_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
+         let sidebar_windows_icons = cx.global::<crate::settings::Settings>().sidebar_windows_icons;
+@@ -11119,7 +11121,7 @@ impl FolderView {
+         let hidden_recent = cx.global::<crate::settings::Settings>().recent_hidden.clone();
+         // "Clear" (cleared) and an item taken off on its own (removed, issue 2360) both only hide here until the item is used
+         // again: nothing of Windows' own recent items is touched.
+-        let mut all_recent = places::recent_without_pub(places.recent.iter().filter(|r| r.used_ms > cleared).cloned().collect(), &removed);
++        let mut all_recent = places::recent_without_pub(places.recent.iter().filter(|r| r.used_ms > cleared && (show_hidden || !r.hidden)).cloned().collect(), &removed);
+         // items ticked out of the list: the same path used again later is newer and comes back
+         all_recent.retain(|r| {
+             let path = r.target.to_string_lossy();
+@@ -11296,9 +11298,17 @@ impl FolderView {
+             } else {
+                 None
+             };
++            let drive_set = &{
++                let s = cx.global::<crate::settings::Settings>();
++                places::drive_color_set(&d, &s.internal_drive_color, &s.external_drive_color).to_string()
++            };
++            let drive_color = places::drive_color(drive_set, p.text_secondary);
+             let cloud_mount = crate::places::is_google_drive_mount(&d);
+             let frac = d.used_fraction();
+-            let bar_color = if frac > 0.9 { p.danger } else { p.accent };
++            let bar_parts = {
++                let s = cx.global::<crate::settings::Settings>();
++                places::drive_bar_parts(drive_set, frac, s.drive_bar_yellow_from, s.drive_bar_red_from, p.accent, p.danger)
++            };
+             let menu_root = root.clone();
+             drive_roots[slot].push((root.clone(), true));
+             drive_names[slot].push(crate::places::drive_name(&d));
+@@ -11326,7 +11336,7 @@ impl FolderView {
+                                 .min_w_0()
+                                 .gap_2()
+                                 .items_center()
+-                                .child(home_icon(pack_icon(cx, places::drive_icon_names(d.kind), 20.).or(shell_icon), places::drive_icon(&d), 20., (!windows_file_explorer_theme).then_some(p.text_secondary)))
++                                .child(home_icon(pack_icon(cx, places::drive_icon_names(d.kind), 20.).or(shell_icon), places::drive_icon(&d), 20., (!windows_file_explorer_theme).then_some(drive_color)))
+                                 .child(
+                                     div()
+                                         .id(("drive-name", i))
+@@ -11343,7 +11353,7 @@ impl FolderView {
+                                 .w(px(DL_BAR))
+                                 .flex_shrink_0()
+                                 .h(px(if cloud_mount { 24. } else { 14. }))
+-                                .when(!cloud_mount, |bar| bar.bg(p.pressed).child(div().h_full().bg(bar_color).w(relative(frac))))
++                                .when(!cloud_mount, |bar| bar.bg(p.pressed).child(places::drive_bar_fill(bar_parts, false)))
+                                 .when(cloud_mount, |bar| bar.text_color(p.text_secondary).child(t!("Bulut kotası için Google One’a bakın"))),
+                         )
+                         .child(sized(if !cloud_mount && d.total > 0 { format::size(d.total) } else { String::new() }))
+@@ -11387,7 +11397,7 @@ impl FolderView {
+                         h_flex()
+                             .gap_3()
+                             .items_center()
+-                            .child(home_icon(pack_icon(cx, places::drive_icon_names(d.kind), 28.).or(shell_icon), places::drive_icon(&d), 28., (!windows_file_explorer_theme).then_some(p.text_secondary)))
++                            .child(home_icon(pack_icon(cx, places::drive_icon_names(d.kind), 28.).or(shell_icon), places::drive_icon(&d), 28., (!windows_file_explorer_theme).then_some(drive_color)))
+                             .child(
+                                 // (min_w_0 and the ellipsis: a long network drive name (a share name with its server) pushed
+                                 // the bar and the usage button out of the card)
+@@ -11415,7 +11425,7 @@ impl FolderView {
+                                             .w_full()
+                                             .rounded_full()
+                                             .bg(p.pressed)
+-                                            .child(div().h_full().rounded_full().bg(bar_color).w(relative(frac))),
++                                            .child(places::drive_bar_fill(bar_parts, true)),
+                                     ))
+                                     // free of total, and how full in per cent at the right (a Discord request: the card had room for it)
+                                     .child(
+@@ -15497,7 +15507,7 @@ mod recent_sort_tests {
+     use std::path::PathBuf;
+ 
+     fn r(name: &str, size: Option<u64>) -> Recent {
+-        Recent { name: name.into(), target: PathBuf::from(name), used_ms: 0, is_dir: size.is_none(), size, created_ms: None }
++        Recent { name: name.into(), target: PathBuf::from(name), used_ms: 0, is_dir: size.is_none(), size, created_ms: None, hidden: false }
+     }
+ 
+     #[test]
+diff --git a/crates/rf-app/src/i18n_en.rs b/crates/rf-app/src/i18n_en.rs
+index 7eb0e9e..2bbeead 100644
+--- a/crates/rf-app/src/i18n_en.rs
++++ b/crates/rf-app/src/i18n_en.rs
+@@ -2300,6 +2300,43 @@ pub const EN: &[(&str, &str)] = &[
+     ("Ekle", "Add"),
+     ("Tüm dosyalar", "All files"),
+     ("Vurgu rengi", "Accent color"),
++    ("Görev Görünümü düğmesi", "Task View button"),
++    ("Dock'ta çalan medya", "Playing media in the Dock"),
++    (
++        "Bir video ya da müzik çalarken sağ adada, tepsi simgelerinin yanında adı ile önceki, oynat/duraklat ve sonraki düğmeleri durur. Ada tıklamak denetim merkezini açar.",
++        "While a video or music plays, the right island shows its name beside the tray icons, with previous, play/pause and next buttons. A click on the name opens the control centre.",
++    ),
++    (
++        "Başlat logosunun yanında Windows'un Görev Görünümü'nü (açık pencereler ve sanal masaüstleri) açan bir düğme durur. Bir daha tıklamak kapatır.",
++        "A button beside the Start logo opens Windows' Task View: the open windows and the virtual desktops. Another click closes it.",
++    ),
++    ("Harici sürücülerin rengi", "External drive color"),
++    ("Her zamanki", "Usual color"),
++    ("Dahili sürücülerin rengi", "Internal drive color"),
++    (
++        "Doluluk çubuğunda sarı",
++        "Yellow on the usage bar",
++    ),
++    (
++        "Çubuğun bu doluluktan sonraki kısmı sarı olur; gerisi sürücünün renginde kalır.",
++        "The part of the bar past this point is yellow; the rest keeps the drive's colour.",
++    ),
++    (
++        "Doluluk çubuğunda kırmızı",
++        "Red on the usage bar",
++    ),
++    (
++        "Çubuğun bu doluluktan sonraki kısmı kırmızı olur.",
++        "The part of the bar past this point is red.",
++    ),
++    (
++        "Bilgisayarın kendi disklerinin doluluk çubuğunun ve simgesinin rengi. Windows'un kendi simgeleri kendi renklerinde kalır.",
++        "The color of the usage bar and the icon of the PC's own disks. Windows' own icons keep their colors.",
++    ),
++    (
++        "USB disklerin, SSD'lerin ve belleklerin doluluk çubuğunun ve simgesinin rengi. Windows'un kendi simgeleri kendi renklerinde kalır.",
++        "The color of the usage bar and the icon of USB disks, SSDs and sticks. Windows' own icons keep their colors.",
++    ),
+     ("Gizlenen sürücüler", "Hidden drives"),
+     ("Bu sürücüyü gizle", "Hide this drive"),
+     (
+diff --git a/crates/rf-app/src/places.rs b/crates/rf-app/src/places.rs
+index 2c077e0..019ed43 100644
+--- a/crates/rf-app/src/places.rs
++++ b/crates/rf-app/src/places.rs
+@@ -178,6 +178,8 @@ pub struct Recent {
+     pub size: Option<u64>,
+     /// When the file was created, when Windows keeps that stamp (Home's Recent can filter by it).
+     pub created_ms: Option<i64>,
++    /// It is hidden, or somewhere inside a hidden folder: listed only while hidden items are shown. Set by [`load_recent`].
++    pub hidden: bool,
+ }
+ 
+ /// Adds `path` to the sidebar's Drives section, or takes it out when it is there (issue 408).
+@@ -204,7 +206,19 @@ fn load_recent(limit: usize) -> Vec<Recent> {
+         all.extend(recent_downloads(limit));
+         all.extend(arrivals());
+     }
+-    merge_recent(all, limit)
++    let mut out = merge_recent(all, limit);
++    // (many of them share folders: each folder is asked once)
++    let mut asked = std::collections::HashMap::new();
++    for r in &mut out {
++        r.hidden = in_hidden(&r.target, &mut |p| *asked.entry(p.to_path_buf()).or_insert_with(|| is_hidden_folder(p)));
++    }
++    out
++}
++
++/// Whether `path` or a folder above it is hidden, as `is_hidden` answers for each. A drive's root is not asked: Windows gives it the
++/// Hidden attribute (with System) although nobody hid it.
++fn in_hidden(path: &std::path::Path, is_hidden: &mut dyn FnMut(&std::path::Path) -> bool) -> bool {
++    path.ancestors().filter(|p| p.parent().is_some()).any(|p| is_hidden(p))
+ }
+ 
+ /// Settings › "Downloaded and copied files in Recent" (issue 563: a folder of pictures copied lately filled the list although none
+@@ -328,6 +342,7 @@ fn arrived_file(e: &std::fs::DirEntry, meta: &std::fs::Metadata, since: i64) ->
+         is_dir: false,
+         size: Some(meta.len()),
+         created_ms: meta.created().ok().map(ms_of),
++        hidden: false,
+     })
+ }
+ 
+@@ -413,6 +428,7 @@ fn arrivals() -> Vec<Recent> {
+                 is_dir: meta.is_dir(),
+                 size: (!meta.is_dir()).then(|| meta.len()),
+                 created_ms: meta.created().ok().map(ms_of),
++                hidden: false,
+             })
+         })
+         .collect()
+@@ -500,6 +516,7 @@ fn windows_recent(limit: usize) -> Vec<Recent> {
+             is_dir: meta.is_dir(),
+             size: (!meta.is_dir()).then(|| meta.len()),
+             created_ms: meta.created().ok().map(ms_of),
++            hidden: false,
+         });
+         if out.len() >= limit {
+             break;
+@@ -525,6 +542,7 @@ fn desktop_recent(limit: usize) -> Vec<Recent> {
+             is_dir: meta.is_dir(),
+             size: (!meta.is_dir()).then(|| meta.len()),
+             created_ms: meta.created().ok().map(ms_of),
++            hidden: false,
+         });
+         if out.len() >= limit {
+             break;
+@@ -538,7 +556,7 @@ fn same_recent(a: &[Recent], b: &[Recent]) -> bool {
+     a.len() == b.len()
+         && a.iter()
+             .zip(b)
+-            .all(|(x, y)| x.target == y.target && x.used_ms == y.used_ms && x.is_dir == y.is_dir && x.size == y.size && x.created_ms == y.created_ms)
++            .all(|(x, y)| x.target == y.target && x.used_ms == y.used_ms && x.is_dir == y.is_dir && x.size == y.size && x.created_ms == y.created_ms && x.hidden == y.hidden)
+ }
+ 
+ /// Whether two paths name the same folder, whatever the letters' case and a trailing separator. Pure.
+@@ -667,6 +685,9 @@ pub struct Places {
+     pub drives: Vec<Drive>,
+     pub cloud: Vec<Pinned>,
+     pub pinned: Vec<Pinned>,
++    /// The pins whose folder has the Hidden attribute: listed only while hidden items are shown, as in Explorer's Quick access
++    /// (see [`Places::pin_shown`]). Read a moment after the pins, as it asks the disk about each one.
++    hidden_pins: std::collections::HashSet<PathBuf>,
+     /// The user's folders (Desktop, Downloads...) as Windows has them now, for the sidebar's own section of them
+     /// (`sidebar_user_folders`); read with the pins whether that section is shown or not, as they cost one shell call each. Each with
+     /// its known folder, whose "This PC" item gives the section its pictures in the Windows look.
+@@ -708,12 +729,13 @@ impl Places {
+         // (the speed test of 2026-12-08). The first window of a start has none and reads as before.
+         let last = LAST_READ.lock().ok().and_then(|g| g.clone());
+         let seeded = last.is_some();
+-        let (pinned, user_folders, drives, libraries, network, cloud) = last.unwrap_or_default();
++        let (pinned, user_folders, drives, libraries, network, cloud, hidden_pins) = last.unwrap_or_default();
+         let mut this =
+             Self {
+                 drives,
+                 cloud,
+                 pinned,
++                hidden_pins,
+                 user_folders,
+                 recent: Vec::new(),
+                 recent_off: false,
+@@ -741,17 +763,21 @@ impl Places {
+         let mut pins = cx.global::<crate::settings::Settings>().pinned.clone();
+         let mut recycle_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
+         let mut show_libraries = cx.global::<crate::settings::Settings>().show_libraries;
++        // (and the hidden pins, which come and go with the hidden items: their attribute is read again then)
++        let mut show_hidden = cx.global::<crate::settings::Settings>().show_hidden;
+         cx.observe_global::<crate::settings::Settings>(move |p, cx| {
+             let now = rf_win::drives::hidden();
+             let settings = cx.global::<crate::settings::Settings>();
+             let now_pins = settings.pinned.clone();
+             let now_libraries = settings.show_libraries;
++            let now_show_hidden = settings.show_hidden;
+             let now_recycle_theme = settings.windows_file_explorer_theme;
+             if recycle_theme && !now_recycle_theme {
+                 p.set_recycle_icon_hovered(false, cx);
+             }
+             recycle_theme = now_recycle_theme;
+-            if now != hidden || now_pins != pins || now_libraries != show_libraries {
++            if now != hidden || now_pins != pins || now_libraries != show_libraries || now_show_hidden != show_hidden {
++                show_hidden = now_show_hidden;
+                 hidden = now;
+                 pins = now_pins;
+                 show_libraries = now_libraries;
+@@ -1055,6 +1081,9 @@ impl Places {
+             // thread and not in the piece the sidebar waits for
+             let pin_paths: Vec<PathBuf> = pinned.iter().chain(user_folders.iter().map(|(_, f)| f)).flat_map(|p| crate::nav_touch::label_paths(&p.path)).collect();
+             let pin_names = cx.background_spawn(async move { rf_win::localized::warm(pin_paths) });
++            // which pins are hidden folders: a piece of its own too, as a pin on a sleeping disk or an offline share answers late
++            let asked: Vec<PathBuf> = pinned.iter().map(|p| p.path.clone()).collect();
++            let hidden_pins = cx.background_spawn(async move { asked.into_iter().filter(|p| is_hidden_folder(p)).collect::<std::collections::HashSet<_>>() });
+             let gone = this.update(cx, |p, cx| {
+                 // Demo hook (#3065): with RUSTYFILES_EJECT_FAKE=1 a made-up removable Z: drive is listed until it is force-stopped,
+                 // and comes back once it is reconnected (the same switch the Dock's eject panel uses).
+@@ -1109,6 +1138,14 @@ impl Places {
+                     }
+                 });
+             }
++            let hidden_pins = hidden_pins.await;
++            let _ = this.update(cx, |p, cx| {
++                if p.hidden_pins != hidden_pins {
++                    p.hidden_pins = hidden_pins;
++                    p.remember_read();
++                    cx.notify();
++                }
++            });
+             let (recent, cloud) = extras.await;
+             let _ = this.update(cx, |p, cx| {
+                 // (the cloud entries can take seconds: the watch may have read the recent items again meanwhile)
+@@ -1133,17 +1170,71 @@ impl Places {
+     }
+ }
+ 
+-/// What the last reading of the places found (pins, user folders, drives, libraries, network shortcuts, cloud folders), for a
++/// What the last reading of the places found (pins, user folders, drives, libraries, network shortcuts, cloud folders, hidden pins), for a
+ /// window opened later to start with (see [`Places::new`]).
+-type LastRead = (Vec<Pinned>, Vec<(KnownFolder, Pinned)>, Vec<Drive>, Vec<rf_win::libraries::Library>, Vec<(String, PathBuf)>, Vec<Pinned>);
++type LastRead = (Vec<Pinned>, Vec<(KnownFolder, Pinned)>, Vec<Drive>, Vec<rf_win::libraries::Library>, Vec<(String, PathBuf)>, Vec<Pinned>, std::collections::HashSet<PathBuf>);
+ static LAST_READ: std::sync::Mutex<Option<LastRead>> = std::sync::Mutex::new(None);
+ 
+ impl Places {
+     fn remember_read(&self) {
+         if let Ok(mut g) = LAST_READ.lock() {
+-            *g = Some((self.pinned.clone(), self.user_folders.clone(), self.drives.clone(), self.libraries.clone(), self.network.clone(), self.cloud.clone()));
++            *g = Some((self.pinned.clone(), self.user_folders.clone(), self.drives.clone(), self.libraries.clone(), self.network.clone(), self.cloud.clone(), self.hidden_pins.clone()));
+         }
+     }
++
++    /// Whether the pin on `path` is listed: a hidden folder's only while hidden items are shown. It stays in the user's list either
++    /// way, at its own place.
++    pub fn pin_shown(&self, path: &std::path::Path, show_hidden: bool) -> bool {
++        show_hidden || !self.hidden_pins.contains(path)
++    }
++}
++
++#[cfg(test)]
++mod hidden_recent_tests {
++    #[test]
++    fn a_file_deep_inside_a_hidden_folder_is_hidden_and_a_root_is_not_asked() {
++        use std::path::Path;
++        let root = if cfg!(windows) { "C:\\" } else { "/" };
++        let at = |p: &str| Path::new(root).join(p);
++        let secret = at("a").join("secret");
++        let mut asked = Vec::new();
++        assert!(super::in_hidden(&secret.join("b").join("x.mp4"), &mut |p| p == secret));
++        assert!(super::in_hidden(&secret, &mut |p| p == secret));
++        assert!(!super::in_hidden(&at("a").join("x.mp4"), &mut |p| {
++            asked.push(p.to_path_buf());
++            p == secret
++        }));
++        assert!(!asked.contains(&Path::new(root).to_path_buf()), "the drive's root is not asked");
++    }
++}
++
++/// Whether `path` has the Hidden attribute. A folder that cannot be read (its drive is away) is not hidden: its pin stays.
++fn is_hidden_folder(path: &std::path::Path) -> bool {
++    #[cfg(windows)]
++    {
++        use std::os::windows::fs::MetadataExt;
++        std::fs::symlink_metadata(path).is_ok_and(|m| m.file_attributes() & 0x2 != 0)
++    }
++    #[cfg(not(windows))]
++    {
++        path.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'))
++    }
++}
++
++#[cfg(all(test, windows))]
++mod hidden_pin_tests {
++    use super::is_hidden_folder;
++
++    #[test]
++    fn only_a_folder_with_the_hidden_attribute_is_hidden() {
++        let dir = std::env::temp_dir().join(format!("rf-hidden-pin-{}", std::process::id()));
++        std::fs::create_dir_all(&dir).unwrap();
++        assert!(!is_hidden_folder(&dir));
++        assert!(std::process::Command::new("attrib").arg("+h").arg(&dir).status().unwrap().success());
++        assert!(is_hidden_folder(&dir));
++        std::fs::remove_dir_all(&dir).unwrap();
++        assert!(!is_hidden_folder(&dir), "a folder that is gone is not hidden");
++    }
+ }
+ 
+ pub fn known_icon(k: KnownFolder) -> L {
+@@ -1158,6 +1249,103 @@ pub fn known_icon(k: KnownFolder) -> L {
+     }
+ }
+ 
++/// The colour the user gave drives like `d` (Settings > Appearance > Theme), as the settings keep it: `external` for USB disks, SSDs
++/// and sticks (Windows calls the disks fixed), `internal` for the PC's own disks; empty for network drives and discs.
++pub fn drive_color_set<'a>(d: &Drive, internal: &'a str, external: &'a str) -> &'a str {
++    match d.kind {
++        _ if d.external => external,
++        DriveKind::Removable => external,
++        DriveKind::Fixed => internal,
++        _ => "",
++    }
++}
++
++/// The colour `set` holds, or `usual` when it is empty or cannot be read.
++pub fn drive_color(set: &str, usual: gpui_kit::Hsla) -> gpui_kit::Hsla {
++    rf_win::accent::parse_hex(set).map_or(usual, |c| gpui_kit::rgb(c).into())
++}
++
++/// The colour of a drive's usage bar: the drive's own when one is set, however full it is (the drive is told by it); otherwise the
++/// accent, and the warning colour from 90% on.
++pub fn drive_bar_color(set: &str, used: f32, accent: gpui_kit::Hsla, danger: gpui_kit::Hsla) -> gpui_kit::Hsla {
++    drive_color(set, if used > 0.9 { danger } else { accent })
++}
++
++const BAR_YELLOW: u32 = 0xFFC83D;
++const BAR_RED: u32 = 0xE81123;
++
++/// The parts of a usage bar from the left, each as (its share of the whole bar, its colour): the drive's colour up to `yellow` per
++/// cent, yellow up to `red` per cent, red after it. Only the filled part, `used` (0 to 1), is divided; 0 switches a step off. With no
++/// red step the bar is as it was without the steps (`drive_bar_color`). Pure.
++pub fn drive_bar_parts(set: &str, used: f32, yellow: u8, red: u8, accent: gpui_kit::Hsla, danger: gpui_kit::Hsla) -> Vec<(f32, gpui_kit::Hsla)> {
++    let used = used.clamp(0.0, 1.0);
++    let from = |at: u8| if at == 0 { used } else { (f32::from(at) / 100.0).min(used) };
++    let red_at = from(red);
++    let yellow_at = from(yellow).min(red_at);
++    let base = if yellow == 0 && red == 0 { drive_bar_color(set, used, accent, danger) } else { drive_color(set, accent) };
++    [(yellow_at, base), (red_at - yellow_at, gpui_kit::rgb(BAR_YELLOW).into()), (used - red_at, gpui_kit::rgb(BAR_RED).into())]
++        .into_iter()
++        .filter(|(share, _)| *share > 0.0)
++        .collect()
++}
++
++/// The filled part of a usage bar, to be put in the bar's own box; `round`: with round ends, as the box has.
++pub fn drive_bar_fill(parts: Vec<(f32, gpui_kit::Hsla)>, round: bool) -> gpui_kit::Div {
++    use gpui_kit::prelude::*;
++    let last = parts.len().saturating_sub(1);
++    gpui_kit::div().flex().size_full().children(parts.into_iter().enumerate().map(move |(i, (share, color))| {
++        gpui_kit::div()
++            .h_full()
++            .flex_shrink_0()
++            .w(gpui_kit::relative(share))
++            .bg(color)
++            .when(round && i == 0, |d| d.rounded_l_full())
++            .when(round && i == last, |d| d.rounded_r_full())
++    }))
++}
++
++#[cfg(test)]
++mod drive_color_tests {
++    use super::{BAR_RED, BAR_YELLOW, drive_bar_color, drive_bar_parts, drive_color_set};
++    use rf_win::{Drive, DriveKind};
++
++    #[test]
++    fn internal_and_external_drives_have_their_own_colors() {
++        let drive = |kind, external| Drive { root: "E:\\".into(), letter: 'E', label: String::new(), kind, total: 0, free: 0, fs: String::new(), external, no_media: false };
++        let set = |kind, external| drive_color_set(&drive(kind, external), "#0078D4", "#F7630C").to_string();
++        assert_eq!(set(DriveKind::Fixed, false), "#0078D4");
++        assert_eq!(set(DriveKind::Fixed, true), "#F7630C");
++        assert_eq!(set(DriveKind::Removable, false), "#F7630C");
++        assert_eq!(set(DriveKind::Network, false), "");
++        let c = |v: u32| -> gpui_kit::Hsla { gpui_kit::rgb(v).into() };
++        let (accent, danger) = (c(0xE81123), c(0xC42B1C));
++        assert_eq!(drive_bar_color("#F7630C", 0.5, accent, danger), c(0xF7630C));
++        assert_eq!(drive_bar_color("#F7630C", 0.95, accent, danger), c(0xF7630C));
++        assert_eq!(drive_bar_color("", 0.5, accent, danger), accent);
++        assert_eq!(drive_bar_color("", 0.95, accent, danger), danger);
++        assert_eq!(drive_bar_color("laranja", 0.5, accent, danger), accent);
++    }
++
++    #[test]
++    fn a_full_drive_ends_in_yellow_and_then_red() {
++        let c = |v: u32| -> gpui_kit::Hsla { gpui_kit::rgb(v).into() };
++        let (accent, danger, own) = (c(0x0078D4), c(0xC42B1C), c(0x00CC6A));
++        let parts = |used, yellow, red| {
++            drive_bar_parts("#00CC6A", used, yellow, red, accent, danger).into_iter().map(|(w, c)| ((w * 100.0).round() as i32, c)).collect::<Vec<_>>()
++        };
++        assert_eq!(parts(0.5, 80, 90), [(50, own)]);
++        assert_eq!(parts(0.85, 80, 90), [(80, own), (5, c(BAR_YELLOW))]);
++        assert_eq!(parts(0.97, 80, 90), [(80, own), (10, c(BAR_YELLOW)), (7, c(BAR_RED))]);
++        assert_eq!(parts(0.97, 0, 90), [(90, own), (7, c(BAR_RED))]);
++        assert_eq!(parts(0.97, 80, 0), [(80, own), (17, c(BAR_YELLOW))]);
++        // red before yellow: no yellow
++        assert_eq!(parts(0.97, 90, 70), [(70, own), (27, c(BAR_RED))]);
++        assert_eq!(parts(0.97, 0, 0), [(97, own)]);
++        assert!(parts(0.0, 80, 90).is_empty());
++        assert_eq!(drive_bar_parts("", 0.95, 0, 0, accent, danger), [(0.95, danger)]);
++    }
++}
++
+ pub fn drive_icon(d: &Drive) -> L {
+     match d.kind {
+         DriveKind::Removable => L::Usb,
+@@ -1329,7 +1517,7 @@ mod recent_merge_tests {
+     use std::path::PathBuf;
+ 
+     fn r(p: &str, at: i64) -> Recent {
+-        Recent { name: p.into(), target: PathBuf::from(p), used_ms: at, is_dir: false, size: None, created_ms: None }
++        Recent { name: p.into(), target: PathBuf::from(p), used_ms: at, is_dir: false, size: None, created_ms: None, hidden: false }
+     }
+ 
+     /// Issue 421: downloads and copies join Windows' recent items: newest first, each place once, at most the limit.
+diff --git a/crates/rf-app/src/settings_reset.rs b/crates/rf-app/src/settings_reset.rs
+index dbffa60..02195c2 100644
+--- a/crates/rf-app/src/settings_reset.rs
++++ b/crates/rf-app/src/settings_reset.rs
+@@ -178,7 +178,7 @@ const FIELD_NAMES: &[&str] = &[
+     "toolbar_commands", "preview_width", "preview_position", "props_size", "app_icon", 
+     "preview_height", "preview_picture_height", "preview_details", "renderer", "restore_session", "session_tabs", 
+     "session_active", "session_panes", "session_tab_marks", "saved_sessions", "pinned", 
+-    "folder_aliases", "hidden_drives", "hidden_places", "accent_color", "open_rules", 
++    "folder_aliases", "hidden_drives", "hidden_places", "accent_color", "external_drive_color", "internal_drive_color", "drive_bar_yellow_from", "drive_bar_red_from", "open_rules", 
+     "open_packaged_alone", "run_in_background", "show_perf_info", "notify_long_ops", 
+     "sound_long_ops", "auto_update", "beta_updates", "first_start_ms", "starts", "star_asked", 
+     "donate_next_ms", "donate_never", "donate_seen", "quick_setup_closed", "quick_setup_clicked", 
+@@ -231,7 +231,7 @@ const FIELD_NAMES: &[&str] = &[
+     "dock_volume_preview_sound", "dock_volume_right_click_menu", "dock_cc_hidden", "dock_own_calendar", "dock_own_notifications", 
+     "dock_status_order", "dock_status_hidden", "dock_side_tall", "dock_side_same", 
+     "dock_side_size", "dock_autohide", "dock_autohide_windows", "dock_autohide_delay", 
+-    "dock_autohide_slide", "dock_start_main_only", "dock_calendar_url", "dock_opaque", 
++    "dock_autohide_slide", "dock_start_main_only", "dock_task_view", "dock_media", "dock_calendar_url", "dock_opaque", 
+     "dock_adaptive_tone", "dock_performance", "dock_show_desktop", "dock_hypertask", "hypertask_key", "hypersnip_snip", 
+     "dock_clock_seconds", "dock_clock_hide_date", "dock_battery_level", "dock_labels", "dock_text_color", "dock_pins_left", "dock_apps_left", 
+     "dock_hide_places", "dock_hide_recycle_bin", "dock_hide_downloads", "dock_running_divider", "dock_recent_apps", 
+@@ -261,7 +261,7 @@ const FIELDS_ON: &[(Sub, &[&str])] = &[
+     (Sub::GeneralOps, &["notify_long_ops", "sound_long_ops", "status_clear_hours", "transfer_progress"]),
+     (Sub::GeneralBackup, &[]),
+     (Sub::GeneralSeasonal, &["seasonal_decor", "seasonal_decor_no_dock", "seasonal_desktop_snow", "seasonal_snow_density", "seasonal_snow_amount", "seasonal_snow_size", "seasonal_snow_speed", "seasonal_snow_sway"]),
+-    (Sub::AppearanceTheme, &["accent_color", "app_icon", "backdrop", "background_image", "background_opacity", "font", "hg_freeze_behind", "hg_frost", "hg_refraction", "hg_saturation", "hg_surface", "hg_tint", "icon_theme", "icon_theme_pack", "menu_material", "solid_cleartype", "text_percent", "theme", "theme_folder", "tint"]),
++    (Sub::AppearanceTheme, &["accent_color", "app_icon", "backdrop", "background_image", "background_opacity", "drive_bar_red_from", "drive_bar_yellow_from", "external_drive_color", "font", "hg_freeze_behind", "hg_frost", "hg_refraction", "hg_saturation", "hg_surface", "hg_tint", "icon_theme", "icon_theme_pack", "internal_drive_color", "menu_material", "solid_cleartype", "text_percent", "theme", "theme_folder", "tint"]),
+     (Sub::AppearanceWindow, &["animations", "compact_menus", "compact_window", "explorer_metrics", "scrollbar_always", "show_scrollbar", "show_statusbar", "statusbar_media_duration", "windows_file_explorer_theme"]),
+     (Sub::AppearanceBars, &["bookmarks_bar", "bookmarks_bar_tab_height", "bookmarks_live_drag", "command_bar_height", "commandbar_on_home", "commandbar_on_home_explorer_look", "commandbar_over_list", "show_toolbar", "toolbar_accent_icons", "toolbar_commands", "toolbar_extra", "toolbar_hidden", "toolbar_icon_size", "toolbar_look", "toolbar_order", "toolbar_right_order", "toolbar_windows_icons"]),
+     (Sub::AppearanceSidebar, &["hidden_drives", "hidden_places", "pinned", "recycle_pin_position", "show_libraries", "sidebar_compact", "sidebar_drive_bars", "sidebar_drive_free", "sidebar_drive_space", "sidebar_extra_compact", "sidebar_hidden", "sidebar_medium", "sidebar_network_drives_apart", "sidebar_open", "sidebar_rail", "sidebar_recycle_place", "sidebar_text_percent", "sidebar_tree", "sidebar_tree_follow", "sidebar_user_folders", "sidebar_width", "sidebar_windows_icons"]),
+@@ -287,9 +287,9 @@ const FIELDS_ON: &[(Sub, &[&str])] = &[
+     (Sub::HyperSearch, &["quick_search", "quick_search_bookmarks", "quick_search_file_limit", "quick_search_keys", "quick_search_recent", "web_search"]),
+     (Sub::FileSearch, &["index_clouds", "index_drives", "index_excluded", "index_hard_drives", "name_index", "search_index"]),
+     (Sub::DockGeneral, &["dock_adaptive_tone", "dock_all_monitors", "dock_apps_left", "dock_autohide", "dock_autohide_delay", "dock_autohide_slide", "dock_autohide_windows", "dock_backdrop_always", "dock_corner_radius", "dock_edge_gap", "dock_enabled", "dock_gap_menu", "dock_hypertask", "dock_labels", "dock_text_color", "dock_lively", "dock_lock_icons", "dock_magnify", "dock_maximized_backdrop", "dock_minimize_flight", "dock_opaque", "dock_performance", "dock_pins_left", "dock_position", "dock_preview_size", "dock_reserve", "dock_scroll_volume", "dock_scroll_volume_overall", "dock_show_desktop", "dock_side_same", "dock_side_size", "dock_side_tall", "dock_size", "dock_start_grow", "dock_switcher_hover_selects", "dock_switcher_leave_grave", "dock_tray_compact", "dock_tray_two_rows", "dock_weather_location", "shell_desktop_cover", "shell_hide_taskbar", "shell_own_switcher", "shell_taskbar_fully_hidden", "shell_tray_host", "shell_win_key"]),
+-    (Sub::DockLeft, &["dock_own_start", "dock_power_skip_confirmation", "dock_search", "dock_search_hypersearch", "dock_start_main_only", "dock_start_recommended", "dock_start_size", "dock_weather_location", "shell_clip_panel"]),
++    (Sub::DockLeft, &["dock_own_start", "dock_power_skip_confirmation", "dock_search", "dock_search_hypersearch", "dock_start_main_only", "dock_start_recommended", "dock_start_size", "dock_task_view", "dock_weather_location", "shell_clip_panel"]),
+     (Sub::DockMiddle, &["dock_app_badges", "dock_app_menu", "dock_apps_where", "dock_attention_bounce", "dock_compact_when_thin", "dock_hide_downloads", "dock_hide_recycle_bin", "dock_hover_previews", "dock_ignored_apps", "dock_middle_low", "dock_pins_main_only", "dock_preview_middle_close", "dock_recent_apps", "dock_running_divider", "dock_thin_when_maximized", "dock_window_title_size"]),
+-    (Sub::DockRight, &["dock_battery_level", "dock_calendar_url", "dock_cc_hidden", "dock_clock_hide_date", "dock_clock_seconds", "dock_own_calendar", "dock_own_control_centre", "dock_own_notifications", "dock_status_hidden", "dock_status_order", "dock_volume_preview_sound", "dock_volume_right_click_menu"]),
++    (Sub::DockRight, &["dock_battery_level", "dock_calendar_url", "dock_cc_hidden", "dock_clock_hide_date", "dock_clock_seconds", "dock_media", "dock_own_calendar", "dock_own_control_centre", "dock_own_notifications", "dock_status_hidden", "dock_status_order", "dock_volume_preview_sound", "dock_volume_right_click_menu"]),
+     (Sub::Desktop, &["desktop_copy_windows", "desktop_corner_radius", "desktop_icon_control_panel", "desktop_icon_network", "desktop_icon_recycle_bin", "desktop_icon_this_pc", "desktop_icon_user_files", "desktop_live_wallpaper", "desktop_show_icons", "shell_desktop_cover"]),
+     (Sub::Integration, &["catch_explorer_windows", "dialog_windows_apps", "picker_see_through", "picker_sidebar_rail"]),
+     (Sub::LookWindow, &["directlook_enabled", "look_pictures_open", "space_quicklook"]),
+diff --git a/crates/rf-app/src/settings_view.rs b/crates/rf-app/src/settings_view.rs
+index f4bfb97..72fdd08 100644
+--- a/crates/rf-app/src/settings_view.rs
++++ b/crates/rf-app/src/settings_view.rs
+@@ -3067,6 +3067,95 @@ fn accent_card(p: &Palette, s: &Settings) -> AnyElement {
+     )
+ }
+ 
++/// The colour of the internal or the external drives' usage bars and icons: the usual one, one of a few, or any colour written as
++/// #RRGGBB.
++fn drive_color_card(p: &Palette, s: &Settings, external: bool) -> AnyElement {
++    fn field(s: &mut Settings, external: bool) -> &mut String {
++        if external { &mut s.external_drive_color } else { &mut s.internal_drive_color }
++    }
++    let kept = if external { &s.external_drive_color } else { &s.internal_drive_color };
++    let title = if external { t!("Harici sürücülerin rengi") } else { t!("Dahili sürücülerin rengi") };
++    let current = rf_win::accent::parse_hex(kept);
++    let chip = |id: &'static str, label: &'static str, on: bool, p: &Palette| {
++        div()
++            .id(id)
++            .h(px(28.))
++            .px_3()
++            .flex()
++            .items_center()
++            .rounded(theme::RADIUS_SM)
++            .border_1()
++            .border_color(if on { p.accent } else { p.border })
++            .bg(p.hover)
++            .text_sm()
++            .cursor_pointer()
++            .hover(|d| d.bg(p.pressed))
++            .child(label)
++    };
++    let mut row = h_flex().flex_wrap().gap_2().items_center().justify_end().child(chip(if external { "extdrive-usual" } else { "intdrive-usual" }, t!("Her zamanki"), current.is_none(), p).on_click(move |_, _, cx| settings::update(cx, move |s| field(s, external).clear())));
++    // (the swatches as one block, as on the accent's card)
++    let mut swatches = h_flex().flex_shrink_0().gap_2().items_center();
++    for (i, c) in ACCENT_CHOICES.into_iter().enumerate() {
++        let on = current == Some(c);
++        swatches = swatches.child(
++            div()
++                .id((if external { "extdrive-choice" } else { "intdrive-choice" }, i))
++                .size(px(24.))
++                .rounded_full()
++                .bg(gpui_kit::rgb(c))
++                .border_2()
++                .border_color(if on { p.text } else { gpui_kit::transparent_black() })
++                .cursor_pointer()
++                .on_click(move |_, _, cx| settings::update(cx, move |s| *field(s, external) = rf_win::accent::to_hex(c))),
++        );
++    }
++    row = row.child(swatches);
++    let custom = current.is_some_and(|c| !ACCENT_CHOICES.contains(&c));
++    let shown = kept.clone();
++    row = row.child(chip(if external { "extdrive-own" } else { "intdrive-own" }, t!("Kendi rengim…"), custom, p).on_click(move |_, window, cx| {
++        crate::prompt::show(
++            title,
++            Some(t!("Rengi #RRGGBB biçiminde yazın, örneğin #F7630C.").to_string()),
++            Some((shown.clone(), "#F7630C".to_string())),
++            vec![
++                crate::prompt::Button::new(t!("Kaydet"), crate::prompt::Kind::Primary, move |text, _, cx| {
++                    let color = accent_answer(&text.unwrap_or_default())?;
++                    settings::update(cx, move |s| *field(s, external) = color);
++                    Ok(())
++                }),
++                crate::prompt::Button::cancel(),
++            ],
++            window,
++            cx,
++        );
++    }));
++    card(
++        p,
++        L::HardDrive,
++        title,
++        Some(if external { t!("USB disklerin, SSD'lerin ve belleklerin doluluk çubuğunun ve simgesinin rengi. Windows'un kendi simgeleri kendi renklerinde kalır.") } else { t!("Bilgisayarın kendi disklerinin doluluk çubuğunun ve simgesinin rengi. Windows'un kendi simgeleri kendi renklerinde kalır.") }),
++        row.into_any_element(),
++    )
++}
++
++/// From how full on the end of a drive's usage bar is yellow or red.
++fn drive_bar_step_card(p: &Palette, s: &Settings, red: bool) -> AnyElement {
++    let current = if red { s.drive_bar_red_from } else { s.drive_bar_yellow_from };
++    let mut steps: Vec<u8> = vec![50, 60, 70, 75, 80, 85, 90, 95];
++    // (a number written in the file by hand is shown too)
++    if current != 0 && !steps.contains(&current) {
++        steps.push(current);
++        steps.sort_unstable();
++    }
++    let mut choices: Vec<(u8, String)> = vec![(0, t!("Kapalı").into())];
++    choices.extend(steps.into_iter().map(|n| (n, format!("{n}%"))));
++    if red {
++        card(p, L::HardDrive, t!("Doluluk çubuğunda kırmızı"), Some(t!("Çubuğun bu doluluktan sonraki kısmı kırmızı olur.")), dropdown("drive-bar-red", p, current, choices, |s, v| s.drive_bar_red_from = v))
++    } else {
++        card(p, L::HardDrive, t!("Doluluk çubuğunda sarı"), Some(t!("Çubuğun bu doluluktan sonraki kısmı sarı olur; gerisi sürücünün renginde kalır.")), dropdown("drive-bar-yellow", p, current, choices, |s, v| s.drive_bar_yellow_from = v))
++    }
++}
++
+ fn backdrop_card(p: &Palette, s: &Settings) -> AnyElement {
+     // On a Windows without materials (before Windows 11 22H2, issue 24) the windows are "Solid" whatever was chosen, and that is the
+     // one choice shown: a list of four materials that all look the same would be a lie.
+@@ -3684,6 +3773,10 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
+             ),
+         )),
+         (ag(AppearanceGroup::Theme), accent_card(p, s)),
++        (ag(AppearanceGroup::Theme), drive_color_card(p, s, false)),
++        (ag(AppearanceGroup::Theme), drive_color_card(p, s, true)),
++        (ag(AppearanceGroup::Theme), drive_bar_step_card(p, s, false)),
++        (ag(AppearanceGroup::Theme), drive_bar_step_card(p, s, true)),
+         (ag(AppearanceGroup::Tabs), card(
+             p,
+             L::AppWindow,
+diff --git a/crates/rf-app/src/sidebar_tree.rs b/crates/rf-app/src/sidebar_tree.rs
+index 53ea669..b407378 100644
+--- a/crates/rf-app/src/sidebar_tree.rs
++++ b/crates/rf-app/src/sidebar_tree.rs
+@@ -949,7 +949,15 @@ impl SidebarTree {
+         let windows_home = windows_icons && root == Some(RootKind::Profile);
+         let icon_color = match root {
+             Some(RootKind::Profile) => p.accent,
+-            Some(_) => p.text_secondary,
++            Some(kind) => {
++                let s = cx.global::<crate::settings::Settings>();
++                let set = match kind {
++                    RootKind::External | RootKind::Removable => s.external_drive_color.as_str(),
++                    RootKind::Fixed => s.internal_drive_color.as_str(),
++                    _ => "",
++                };
++                crate::places::drive_color(set, p.text_secondary)
++            }
+             None => theme::kind_color(crate::icons::Category::Folder, p.dark),
+         };
+         let icon_color = if hidden { icon_color.opacity(0.55) } else { icon_color };
+diff --git a/crates/rf-app/src/snip/notice.rs b/crates/rf-app/src/snip/notice.rs
+index cbc98a4..6892e42 100644
+--- a/crates/rf-app/src/snip/notice.rs
++++ b/crates/rf-app/src/snip/notice.rs
+@@ -228,7 +228,7 @@ impl NoticeView {
+ 
+ impl Render for NoticeView {
+     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+-        let look = Look::of(Palette { mix: if self.dark { 0.0 } else { 1.0 } });
++        let look = Look::of(Palette { mix: if self.dark { 0.0 } else { 1.0 }, solid: false });
+         let fill = glass_watch::dock_panel_fill(self.dark, self.popup.as_ref().is_none_or(|g| g.fallback()));
+         let (hover, pressed) = (look.pal.hover_fill().hsla(), look.pal.pressed_fill().hsla());
+         let headline = plan::headline(&self.outcome);
+diff --git a/crates/rf-app/src/snip/toolbar.rs b/crates/rf-app/src/snip/toolbar.rs
+index 324c221..7add6c9 100644
+--- a/crates/rf-app/src/snip/toolbar.rs
++++ b/crates/rf-app/src/snip/toolbar.rs
+@@ -69,7 +69,7 @@ impl ToolbarView {
+ 
+ impl Render for ToolbarView {
+     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+-        let look = Look::of(Palette { mix: if self.dark { 0.0 } else { 1.0 } });
++        let look = Look::of(Palette { mix: if self.dark { 0.0 } else { 1.0 }, solid: false });
+         let fill = glass_watch::dock_panel_fill(self.dark, self.popup.as_ref().is_none_or(|g| g.fallback()));
+         let current = self.state.read(cx).model.mode();
+         let (hover, pressed) = (look.pal.hover_fill().hsla(), look.pal.pressed_fill().hsla());
+diff --git a/crates/rf-app/src/workspace.rs b/crates/rf-app/src/workspace.rs
+index 08a4a45..563c147 100644
+--- a/crates/rf-app/src/workspace.rs
++++ b/crates/rf-app/src/workspace.rs
+@@ -1104,18 +1104,18 @@ pub(crate) fn save_closed_placement(id: WindowId, cx: &mut App) {
+ /// and bring that window up; with no window left, open a new one.
+ /// Taskbar jump list: "New window" / "New tab" and the pinned folders. Rewritten only when the
+ /// pins or the language change; test runs (several instances) leave the user's list alone.
+-fn update_jump_list(places: &crate::places::Places) {
++fn update_jump_list(places: &crate::places::Places, show_hidden: bool) {
+     static LAST: std::sync::Mutex<Option<(Vec<(String, PathBuf)>, Vec<(String, PathBuf)>, [&'static str; 4])>> = std::sync::Mutex::new(None);
+     if !places.loaded || !places.extras_loaded || std::env::var_os("RUSTYFILES_MULTI_INSTANCE").is_some() || std::env::var_os("RUSTYFILES_INSTANCE").is_some() {
+         return;
+     }
+     // as the sidebar shows them: a built in title in the UI language and a folder name as it is
+-    let pins: Vec<(String, PathBuf)> = places.pinned.iter().map(|p| (crate::places::pin_title(p), p.path.clone())).collect();
++    let pins: Vec<(String, PathBuf)> = places.pinned.iter().filter(|p| places.pin_shown(&p.path, show_hidden)).map(|p| (crate::places::pin_title(p), p.path.clone())).collect();
+     // the folders used last (Windows' recent items), without the pinned ones
+     let recent: Vec<(String, PathBuf)> = places
+         .recent
+         .iter()
+-        .filter(|r| r.is_dir && !pins.iter().any(|(_, p)| *p == r.target))
++        .filter(|r| r.is_dir && (show_hidden || !r.hidden) && !pins.iter().any(|(_, p)| *p == r.target))
+         .take(6)
+         .map(|r| (rf_win::localized::label_if_known(&r.target).map_or_else(|| r.name.clone(), |l| l.to_string()), r.target.clone()))
+         .collect();
+@@ -2495,7 +2495,7 @@ impl Workspace {
+             cx.new(|cx| Preview::new(images, cx))
+         };
+         cx.observe(&places, |_, places, cx| {
+-            update_jump_list(places.read(cx));
++            update_jump_list(places.read(cx), cx.global::<crate::settings::Settings>().show_hidden);
+             cx.notify()
+         })
+         .detach();
+@@ -2672,7 +2672,7 @@ impl Workspace {
+ 
+         cx.observe_global::<crate::settings::Settings>(|this, cx| {
+             // the language may have changed: the jump list follows
+-            update_jump_list(this.places.read(cx));
++            update_jump_list(this.places.read(cx), cx.global::<crate::settings::Settings>().show_hidden);
+             // another window may have dragged the preview pane's height
+             this.sync_preview_height(cx);
+             let s = cx.global::<crate::settings::Settings>();
+@@ -8883,6 +8883,10 @@ impl Workspace {
+         let cur = self.active_tab().read(cx).location().clone();
+         let places = self.places.read(cx);
+         let pinned = places.pinned.clone();
++        // a pinned hidden folder has a row only while hidden items are shown. It is skipped where the rows are made, not taken out of
++        // the list here: the rows' numbers are places in the user's whole list (the Recycle Bin's place, the drag of a pin)
++        let show_hidden = cx.global::<crate::settings::Settings>().show_hidden;
++        let unlisted_pins: Vec<PathBuf> = pinned.iter().filter(|f| !places.pin_shown(&f.path, show_hidden)).map(|f| f.path.clone()).collect();
+         // (a drive hidden from the sidebar only stays on Home: `hidden_places`, a discussion of 2026-11-30)
+         let side_hidden = &cx.global::<crate::settings::Settings>().hidden_places;
+         let drives: Vec<_> = places
+@@ -9020,7 +9024,7 @@ impl Workspace {
+         // (folded, there are no pins on screen: a folder dropped on the heading lights it up and is pinned at the end, as with none
+         // pinned, and an open pinned folder is the tree's to show)
+         let pinned = if pins_folded { Vec::new() } else { pinned };
+-        let first_pin = pinned.first().map(|f| f.path.clone());
++        let first_pin = pinned.iter().find(|f| !unlisted_pins.contains(&f.path)).map(|f| f.path.clone());
+         let none_pinned = first_pin.is_none();
+         head = head.child(
+             div()
+@@ -9058,7 +9062,7 @@ impl Workspace {
+         };
+         let bin_layout = sidebar_bin_layout(recycle_place, recycle_shown, self.hd_installed, hd_top);
+         // the open folder is already a selected row of the sidebar (a pinned folder or a drive): the tree draws no second selection
+-        let mut shown_elsewhere = pinned.iter().any(|f| cur == Location::Path(f.path.clone()));
++        let mut shown_elsewhere = pinned.iter().any(|f| cur == Location::Path(f.path.clone()) && !unlisted_pins.contains(&f.path));
+         let labels = {
+             // a pin shows its own folder name or the name from desktop.ini and only a built in title is translated
+             // (the cache only: the places reading filled it on a worker)
+@@ -9070,6 +9074,9 @@ impl Workspace {
+             if recycle_position == Some(i) {
+                 head = head.children(recycle_item.take());
+             }
++            if unlisted_pins.contains(&f.path) {
++                continue;
++            }
+             let loc = Location::Path(f.path.clone());
+             let active = cur == loc;
+             let title = labels[i].clone();
+@@ -9262,6 +9269,14 @@ impl Workspace {
+             let loc = Location::Path(d.root.clone());
+             let active = cur == loc;
+             let frac = d.used_fraction();
++            let drive_set = &{
++                let s = cx.global::<crate::settings::Settings>();
++                places::drive_color_set(&d, &s.internal_drive_color, &s.external_drive_color).to_string()
++            };
++            let bar_parts = {
++                let s = cx.global::<crate::settings::Settings>();
++                places::drive_bar_parts(drive_set, frac, s.drive_bar_yellow_from, s.drive_bar_red_from, p.accent, p.danger)
++            };
+             // (the bar can be switched off, discussion 830; the numbers then stand alone under the name)
+             let cloud_mount = crate::places::is_google_drive_mount(&d);
+             let bar = if cloud_mount {
+@@ -9273,7 +9288,7 @@ impl Workspace {
+                     .w_full()
+                     .rounded_full()
+                     .bg(p.pressed)
+-                    .child(div().h_full().rounded_full().bg(if frac > 0.9 { p.danger } else { p.accent }).w(relative(frac)));
++                    .child(places::drive_bar_fill(bar_parts, true));
+                 if !space_numbers {
+                     return line.into_any_element();
+                 }
+@@ -9287,7 +9302,7 @@ impl Workspace {
+             let row = self.sidebar_item(
+                 ("sb-drive", i).into(),
+                 places::drive_icon(&d),
+-                p.text_secondary,
++                places::drive_color(drive_set, p.text_secondary),
+                 crate::places::drive_name(&d),
+                 loc,
+                 active,
+diff --git a/crates/rf-settings/src/lib.rs b/crates/rf-settings/src/lib.rs
+index 69b10f5..8c77902 100644
+--- a/crates/rf-settings/src/lib.rs
++++ b/crates/rf-settings/src/lib.rs
+@@ -1337,6 +1337,14 @@ pub struct Settings {
+     pub hidden_places: Vec<String>,
+     /// The accent colour of rustyfiles as "#RRGGBB"; empty: Windows' own accent (Settings > Appearance).
+     pub accent_color: String,
++    /// The colour of the external drives' icons (USB disks, SSDs and sticks) as "#RRGGBB"; empty: the same as the other drives.
++    pub external_drive_color: String,
++    /// The same for the PC's own disks (not network drives or discs); empty: the usual colours.
++    pub internal_drive_color: String,
++    /// From how many per cent full on a drive's usage bar is yellow, and from how many it is red: only the part of the bar past that
++    /// point, the rest keeps the drive's colour. 0: never.
++    pub drive_bar_yellow_from: u8,
++    pub drive_bar_red_from: u8,
+     /// A light wash of the accent colour over parts of the window's top, each on its own switch (Settings › Appearance › Theme): the
+     /// selected tab, the address bar and the command bar. All off. A user asked on 2026-12-14 for "accent colour in the header or a
+     /// few other elements of the UI", with a switch for each; the whole tab row in the accent was tried and found too much.
+@@ -2089,6 +2097,11 @@ pub struct Settings {
+     /// With a dock on every monitor: the Start button is on the main screen's dock only, and Start (its button, the Windows key, the
+     /// corner, a search) always opens there (off; issue 907, as Windows' taskbar can be set).
+     pub dock_start_main_only: bool,
++    /// A button beside the Start logo that opens Windows' Task View: the windows and the virtual desktops (off).
++    pub dock_task_view: bool,
++    /// What is playing (a video in the browser, a music program) in the right island, with previous, play / pause and next, while a
++    /// program has a media session (on).
++    pub dock_media: bool,
+     /// Published calendar addresses (iCal: Google Calendar's "secret address in iCal format", Outlook's or Apple's published link),
+     /// one per line: their events are shown together in the Dock's calendar, read-only (empty: none, and nothing is fetched). Secrets:
+     /// never logged.
+@@ -2483,6 +2496,10 @@ impl Default for Settings {
+             hidden_drives: Vec::new(),
+             hidden_places: Vec::new(),
+             accent_color: String::new(),
++            external_drive_color: String::new(),
++            internal_drive_color: String::new(),
++            drive_bar_yellow_from: 80,
++            drive_bar_red_from: 90,
+             accent_active_tab: false,
+             accent_address_bar: false,
+             accent_commandbar: false,
+@@ -2788,6 +2805,8 @@ impl Default for Settings {
+             dock_autohide_delay: 9,
+             dock_autohide_slide: false,
+             dock_start_main_only: false,
++            dock_task_view: false,
++            dock_media: true,
+             dock_calendar_url: String::new(),
+             dock_reveal_delay: 0,
+             dock_opaque: false,
+diff --git a/crates/rf-win/src/dock/triggers.rs b/crates/rf-win/src/dock/triggers.rs
+index 17d3a70..23cc46e 100644
+--- a/crates/rf-win/src/dock/triggers.rs
++++ b/crates/rf-win/src/dock/triggers.rs
+@@ -17,6 +17,7 @@ pub struct KeyStep {
+ pub const VK_LWIN: u16 = 0x5B;
+ pub const VK_A: u16 = 0x41;
+ pub const VK_N: u16 = 0x4E;
++pub const VK_TAB: u16 = 0x09;
+ 
+ /// The steps of "hold the Windows key, tap `key`, release the Windows key" (no `key`: the Windows key alone).
+ pub fn win_chord(key: Option<u16>) -> Vec<KeyStep> {
+@@ -105,6 +106,12 @@ pub fn power_user_menu() -> bool {
+     send(&win_chord(Some(0x58)))
+ }
+ 
++/// The user clicked the Task View button: Windows' view of the open windows and the virtual desktops, by Win+Tab (which also puts it
++/// away when it is open).
++pub fn task_view() -> bool {
++    send(&win_chord(Some(VK_TAB)))
++}
++
+ /// The user clicked the network or the volume glyph: open quick settings.
+ pub fn quick_settings() -> bool {
+     send(&quick_settings_steps())
+@@ -123,6 +130,13 @@ mod tests {
+         KeyStep { vk, up }
+     }
+ 
++    #[test]
++    fn task_view_is_win_tab_and_leaves_nothing_held() {
++        let steps = win_chord(Some(VK_TAB));
++        assert_eq!(steps, vec![k(VK_LWIN, false), k(VK_TAB, false), k(VK_TAB, true), k(VK_LWIN, true)]);
++        assert!(is_balanced(&steps));
++    }
++
+     #[test]
+     fn the_start_menu_is_a_tap_of_the_windows_key() {
+         assert_eq!(start_menu_steps(), vec![k(VK_LWIN, false), k(VK_LWIN, true)]);

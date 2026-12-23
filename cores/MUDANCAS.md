@@ -1,5 +1,22 @@
 # rustyfiles cores: o que muda em relação ao oficial
 
+Versão modificada, sem ligação com o projeto oficial. O programa original é de [gelenmedya/rustyfiles](https://github.com/gelenmedya/rustyfiles), com licença MIT (arquivo `LICENSE`).
+
+## Como instalar (Windows)
+
+Precisa de uns 30 GB livres e de uns 20 minutos. O script baixa o código oficial, aplica as mudanças, compila e apaga os temporários.
+
+1. Baixe `compilar-rustyfiles.ps1` e `mudancas-rustyfiles.patch`, desta pasta, para a pasta Downloads.
+2. No PowerShell (para usar outro disco, junte `-Pasta D:\temp` no fim):
+
+```
+powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\Downloads\compilar-rustyfiles.ps1"
+```
+
+3. Abra pelo atalho "rustyfiles cores" na área de trabalho.
+
+## Base
+
 Base: rustyfiles 1.3.3 (`gelenmedya/rustyfiles`, commit `48f83e57806906555b5ee7b90ce68cb0fa569a94`).
 
 - `oficial`: o código oficial da base, sem os workflows do GitHub.
