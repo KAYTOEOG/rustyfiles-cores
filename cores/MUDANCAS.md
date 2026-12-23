@@ -14,6 +14,7 @@ Base: rustyfiles 1.3.3 (`gelenmedya/rustyfiles`, commit `48f83e57806906555b5ee7b
 | 5 | Fim da barra de uso em amarelo (80%) e vermelho (90%) | barra com mais de uma cor | `drive_bar_yellow_from`, `drive_bar_red_from`, `drive_bar_parts` |
 | 6 | Correção: o Dock ficava opaco em todos os monitores, e mesmo com a barra única desligada | ver se `sync_plain` em `dock/host.rs` decide por monitor | `solid_island`, `sync_plain` |
 | 7 | Mídia tocando no Dock, com anterior, play/pause e próxima | controles de mídia fixos na ilha direita | `dock_media`, `dock/right.rs` |
+| 8 | Ícone do rustyfiles fixado no Dock segue o ícone escolhido em Aparência | fechar a última janela e ver se o ícone fixado muda | `wear_app_icon` em `dock/own_pins.rs` |
 
 ## Quando sair versão oficial nova
 
