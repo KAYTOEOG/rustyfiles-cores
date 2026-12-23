@@ -26,6 +26,24 @@ pub fn path() -> Option<PathBuf> {
 /// The pins the island shows: the dock's own list when it is in force, else the Windows taskbar's. Blocks (disk, the shell): a worker
 /// thread.
 pub fn effective_pins() -> Vec<PinnedApp> {
+    let mut pins = listed_pins();
+    // rustyfiles' own pin wears the icon the user gave the app (Settings > Appearance), as its windows do: with the program's own, the
+    // picture changed every time its last window was closed
+    if let Some(icon) = crate::settings::Settings::load_readonly().and_then(|s| s.app_icon).filter(|i| std::path::Path::new(i).exists())
+        && let Ok(me) = std::env::current_exe()
+    {
+        wear_app_icon(&mut pins, &me.to_string_lossy().to_lowercase(), &icon);
+    }
+    pins
+}
+
+fn wear_app_icon(pins: &mut [PinnedApp], me: &str, icon: &str) {
+    for pin in pins.iter_mut().filter(|p| p.exe.as_deref() == Some(me)) {
+        pin.icon = rf_win::dock::IconSource::File(PathBuf::from(icon));
+    }
+}
+
+fn listed_pins() -> Vec<PinnedApp> {
     // the list the island showed last; it stays while the file cannot be read for a moment
     static LAST_OWN: std::sync::Mutex<Option<Vec<PinnedApp>>> = std::sync::Mutex::new(None);
     let Some(p) = path() else { return rf_win::dock::pins::read_pins() };
