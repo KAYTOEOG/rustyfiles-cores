@@ -9273,7 +9273,10 @@ impl Workspace {
                 let s = cx.global::<crate::settings::Settings>();
                 places::drive_color_set(&d, &s.internal_drive_color, &s.external_drive_color).to_string()
             };
-            let bar_color = places::drive_bar_color(drive_set, frac, p.accent, p.danger);
+            let bar_parts = {
+                let s = cx.global::<crate::settings::Settings>();
+                places::drive_bar_parts(drive_set, frac, s.drive_bar_yellow_from, s.drive_bar_red_from, p.accent, p.danger)
+            };
             // (the bar can be switched off, discussion 830; the numbers then stand alone under the name)
             let cloud_mount = crate::places::is_google_drive_mount(&d);
             let bar = if cloud_mount {
@@ -9285,7 +9288,7 @@ impl Workspace {
                     .w_full()
                     .rounded_full()
                     .bg(p.pressed)
-                    .child(div().h_full().rounded_full().bg(bar_color).w(relative(frac)));
+                    .child(places::drive_bar_fill(bar_parts, true));
                 if !space_numbers {
                     return line.into_any_element();
                 }

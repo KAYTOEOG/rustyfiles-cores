@@ -3138,6 +3138,24 @@ fn drive_color_card(p: &Palette, s: &Settings, external: bool) -> AnyElement {
     )
 }
 
+/// From how full on the end of a drive's usage bar is yellow or red.
+fn drive_bar_step_card(p: &Palette, s: &Settings, red: bool) -> AnyElement {
+    let current = if red { s.drive_bar_red_from } else { s.drive_bar_yellow_from };
+    let mut steps: Vec<u8> = vec![50, 60, 70, 75, 80, 85, 90, 95];
+    // (a number written in the file by hand is shown too)
+    if current != 0 && !steps.contains(&current) {
+        steps.push(current);
+        steps.sort_unstable();
+    }
+    let mut choices: Vec<(u8, String)> = vec![(0, t!("Kapalı").into())];
+    choices.extend(steps.into_iter().map(|n| (n, format!("{n}%"))));
+    if red {
+        card(p, L::HardDrive, t!("Doluluk çubuğunda kırmızı"), Some(t!("Çubuğun bu doluluktan sonraki kısmı kırmızı olur.")), dropdown("drive-bar-red", p, current, choices, |s, v| s.drive_bar_red_from = v))
+    } else {
+        card(p, L::HardDrive, t!("Doluluk çubuğunda sarı"), Some(t!("Çubuğun bu doluluktan sonraki kısmı sarı olur; gerisi sürücünün renginde kalır.")), dropdown("drive-bar-yellow", p, current, choices, |s, v| s.drive_bar_yellow_from = v))
+    }
+}
+
 fn backdrop_card(p: &Palette, s: &Settings) -> AnyElement {
     // On a Windows without materials (before Windows 11 22H2, issue 24) the windows are "Solid" whatever was chosen, and that is the
     // one choice shown: a list of four materials that all look the same would be a lie.
@@ -3757,6 +3775,8 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         (ag(AppearanceGroup::Theme), accent_card(p, s)),
         (ag(AppearanceGroup::Theme), drive_color_card(p, s, false)),
         (ag(AppearanceGroup::Theme), drive_color_card(p, s, true)),
+        (ag(AppearanceGroup::Theme), drive_bar_step_card(p, s, false)),
+        (ag(AppearanceGroup::Theme), drive_bar_step_card(p, s, true)),
         (ag(AppearanceGroup::Tabs), card(
             p,
             L::AppWindow,

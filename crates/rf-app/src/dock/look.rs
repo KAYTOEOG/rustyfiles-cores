@@ -37,13 +37,15 @@ impl Tint {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub mix: f32,
+    /// This island has no glass by choice (see `host::sync_plain`): its own fill is opaque.
+    pub solid: bool,
 }
 
 impl Palette {
     /// A palette at rest in the dark look (`true`) or the light one.
     #[cfg(test)]
     pub fn of(dark: bool) -> Palette {
-        Palette { mix: if dark { 0.0 } else { 1.0 } }
+        Palette { mix: if dark { 0.0 } else { 1.0 }, solid: false }
     }
 
     fn pick(self, f: impl Fn(bool) -> Tint) -> Tint {
@@ -51,7 +53,7 @@ impl Palette {
     }
 
     pub fn fallback_fill(self) -> Tint {
-        self.pick(fallback_fill)
+        self.pick(|dark| fallback_fill_with(dark, self.solid || plain()))
     }
 
     pub fn text(self) -> Tint {
@@ -216,15 +218,20 @@ fn fallback_fill_for(dark: bool, glass_available: bool, plain: bool, opacity: Op
 
 /// The island's own fill, painted while the glass is not running (starting, failed) or "solid background" is on.
 /// Keeps "solid background" fully opaque unless the user explicitly adjusted the opacity slider.
+#[cfg(test)]
 pub fn fallback_fill(dark: bool) -> Tint {
+    fallback_fill_with(dark, plain())
+}
+
+fn fallback_fill_with(dark: bool, plain: bool) -> Tint {
     if follows_app_theme() {
-        let plain = !crate::settings::glass_available() || plain();
+        let plain = !crate::settings::glass_available() || plain;
         let p = app_theme(dark);
         let (rgb, _) = solid_bar_rgb(&p);
         let alpha = if plain { opacity().map_or(1.0, |v| f32::from(v.min(100)) / 100.0) } else { 0.82 };
         return Tint::new(rgb, alpha);
     }
-    fallback_fill_for(dark, crate::settings::glass_available(), plain(), opacity())
+    fallback_fill_for(dark, crate::settings::glass_available(), plain, opacity())
 }
 
 pub fn text(dark: bool) -> Tint {
@@ -447,7 +454,7 @@ mod tests {
         assert_eq!(Palette::of(false).text(), text(false));
         assert_eq!(Palette::of(true).fallback_fill(), fallback_fill(true));
         assert_eq!(Palette::of(false).running_dot(true), running_dot(false, true));
-        let mid = Palette { mix: 0.5 }.text();
+        let mid = Palette { mix: 0.5, solid: false }.text();
         let (d, l) = (text(true), text(false));
         assert!(mid.rgb > l.rgb && mid.rgb < d.rgb, "between the dark text colour and the light one: {:06x}", mid.rgb);
         assert!(mid.alpha > l.alpha.min(d.alpha) - 1e-6 && mid.alpha < d.alpha.max(l.alpha) + 1e-6);

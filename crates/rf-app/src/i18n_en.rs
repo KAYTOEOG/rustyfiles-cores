@@ -2309,6 +2309,22 @@ pub const EN: &[(&str, &str)] = &[
     ("Her zamanki", "Usual color"),
     ("Dahili sürücülerin rengi", "Internal drive color"),
     (
+        "Doluluk çubuğunda sarı",
+        "Yellow on the usage bar",
+    ),
+    (
+        "Çubuğun bu doluluktan sonraki kısmı sarı olur; gerisi sürücünün renginde kalır.",
+        "The part of the bar past this point is yellow; the rest keeps the drive's colour.",
+    ),
+    (
+        "Doluluk çubuğunda kırmızı",
+        "Red on the usage bar",
+    ),
+    (
+        "Çubuğun bu doluluktan sonraki kısmı kırmızı olur.",
+        "The part of the bar past this point is red.",
+    ),
+    (
         "Bilgisayarın kendi disklerinin doluluk çubuğunun ve simgesinin rengi. Windows'un kendi simgeleri kendi renklerinde kalır.",
         "The color of the usage bar and the icon of the PC's own disks. Windows' own icons keep their colors.",
     ),

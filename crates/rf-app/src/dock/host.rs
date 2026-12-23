@@ -2373,42 +2373,31 @@ fn wake_glass_poll(cx: &mut App) {
     .detach();
 }
 
-/// The "solid background" switch changed (issue 113): every island's glass goes away or comes back, and the islands paint again.
+/// Brings every island to the fill it should have now ([`solid_island`]): solid with the "solid background" switch (issue 113), and
+/// with "the bar turns opaque for maximized windows" on the monitor that has one, like the taskbar in TranslucentTB's normal mode;
+/// glass otherwise. Called when the settings change, whatever they turned off, and whenever a maximised window came or went.
+///
 /// The glass changes first and the windows are asked to paint after it, so `frame_palette` never paints the stale opposite state
 /// (PR 1423); both from a task of the message loop, as every glass call here is made (see the module docs: letting go of the glass
 /// engine and attaching it again restyle the window, and inside an update of the app GPUI could not take the messages that brings).
-fn apply_opaque(cx: &mut App) {
-    let Some(on) = cx.try_global::<Host>().map(|h| h.prefs.effective_plain()) else { return };
-    set_plain(cx, on);
-}
-
-/// The islands go plain (no glass) while the bar's "hide when maximized" switch is on and a window is maximized: opaque, like the
-/// taskbar in TranslucentTB's normal mode, and glass again in the background. Called whenever that state may have changed.
 pub(super) fn sync_plain(cx: &mut App) {
-    let Some((opaque, hide, zoomed)) = cx.try_global::<Host>().map(|h| {
-        (h.prefs.effective_plain(), h.prefs.hide_maximized, h.docks.iter().any(|d| super::thin::is_zoomed_on(d.id, cx)))
-    }) else {
-        return;
-    };
-    let on = opaque || (hide && zoomed);
-    if super::look::plain() == on {
+    let Some(opaque) = cx.try_global::<Host>().map(|h| h.prefs.effective_plain()) else { return };
+    // (the dock's popups follow the switch alone)
+    if super::look::plain() == opaque && plain_changes(cx).is_empty() {
         return;
     }
-    set_plain(cx, on);
-}
-
-/// Turns every island's glass off (plain) or back on; the windows paint again afterwards.
-fn set_plain(cx: &mut App, on: bool) {
-    let Some(host) = cx.try_global::<Host>() else { return };
-    super::look::set_plain(on);
-    let glasses: Vec<Rc<RefCell<IslandGlass>>> = host.docks.iter().flat_map(|d| d.placed.iter().map(|p| p.glass.clone())).collect();
+    super::look::set_plain(opaque);
     cx.spawn(async move |cx| {
-        for g in glasses {
+        // (worked out again here: what was wanted when the task was asked for may have changed since)
+        let changed = cx.update(|cx| plain_changes(cx));
+        let mut back = false;
+        for (g, on) in changed {
             g.borrow_mut().set_plain(on);
+            back |= !on;
         }
         let _ = cx.update(|cx| {
             crate::shell::cover::refresh_dock_windows(cx);
-            if !on {
+            if back {
                 wake_glass_poll(cx);
             }
         });
@@ -2416,9 +2405,28 @@ fn set_plain(cx: &mut App, on: bool) {
     .detach();
 }
 
+/// The islands whose fill is not the one they should have now, each with whether it should be solid.
+fn plain_changes(cx: &App) -> Vec<(Rc<RefCell<IslandGlass>>, bool)> {
+    let Some(host) = cx.try_global::<Host>() else { return Vec::new() };
+    let mut out = Vec::new();
+    for d in &host.docks {
+        let on = solid_island(&host.prefs, super::thin::is_zoomed_on(d.id, cx));
+        out.extend(d.placed.iter().filter(|p| p.glass.borrow().plain() != on).map(|p| (p.glass.clone(), on)));
+    }
+    out
+}
+
+/// Whether the islands of one monitor's dock paint a solid fill. "The bar turns opaque for maximized windows" is a part of the bar:
+/// it counts only while there is one (a backdrop is chosen and windows stop above the dock), and only on the monitor where a window
+/// is maximised (`zoomed`). It used to count for every monitor, so a window maximised on the second screen took the glass from
+/// the first one's dock too. Pure.
+fn solid_island(prefs: &Prefs, zoomed: bool) -> bool {
+    prefs.effective_plain() || (prefs.hide_maximized && prefs.maximized_backdrop.is_on() && prefs.reserve && zoomed)
+}
+
 /// The "dock opacity" slider changed: every island's glass tint and fallback fill follow the override (`None` = shipped defaults, with
 /// `0%` suppressing the glass shape), and the islands paint again. Runs the glass update from a message-loop task and repaints at
-/// the end of that task (like [`apply_opaque`]) so `frame_palette` never paints the stale state.
+/// the end of that task (like [`sync_plain`]) so `frame_palette` never paints the stale state.
 fn apply_opacity(cx: &mut App) {
     let Some(host) = cx.try_global::<Host>() else { return };
     let op = host.prefs.opacity;
@@ -2709,9 +2717,6 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
     if ch.autohide {
         sync_autohide(cx);
     }
-    if ch.opaque {
-        apply_opaque(cx);
-    }
     if ch.magnify {
         // The middle and left islands draw the new strength at once. Without this the last magnified frame stays on show while the
         // pointer moves with magnification off and no new frame is asked for (issue 2431).
@@ -2808,6 +2813,8 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
     super::gaps::on_settings(cx);
     super::bin_feed::on_settings(cx);
     super::band_backdrop::on_settings(cx);
+    // (also when the bar was just switched off: its host is gone then, and nothing else would give the islands their glass back)
+    sync_plain(cx);
     super::hyperisland::on_settings(cx);
     if repaint {
         cx.refresh_windows();
@@ -3387,6 +3394,20 @@ mod tests {
         // an empty region is a region too: it is sent the first time
         assert!(region_differs(None, &[]));
         assert!(!region_differs(Some(&[]), &[]));
+    }
+
+    #[test]
+    fn only_the_monitor_with_a_maximised_window_turns_opaque_and_only_with_the_bar() {
+        let mut p = prefs(true, "");
+        p.hide_maximized = true;
+        assert!(!solid_island(&p, true), "the bar is off: the switch left on does nothing");
+        p.maximized_backdrop = crate::settings::DockMaximizedBackdrop::MergeBar;
+        assert!(solid_island(&p, true));
+        assert!(!solid_island(&p, false), "another monitor's window does not count");
+        p.reserve = false;
+        assert!(!solid_island(&p, true), "no bar while windows go under the dock");
+        p.opaque = true;
+        assert!(solid_island(&p, false), "the solid background is for every monitor");
     }
 
     fn prefs(reserve: bool, city: &str) -> Prefs {

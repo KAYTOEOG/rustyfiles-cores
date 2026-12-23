@@ -11305,7 +11305,10 @@ impl FolderView {
             let drive_color = places::drive_color(drive_set, p.text_secondary);
             let cloud_mount = crate::places::is_google_drive_mount(&d);
             let frac = d.used_fraction();
-            let bar_color = places::drive_bar_color(drive_set, frac, p.accent, p.danger);
+            let bar_parts = {
+                let s = cx.global::<crate::settings::Settings>();
+                places::drive_bar_parts(drive_set, frac, s.drive_bar_yellow_from, s.drive_bar_red_from, p.accent, p.danger)
+            };
             let menu_root = root.clone();
             drive_roots[slot].push((root.clone(), true));
             drive_names[slot].push(crate::places::drive_name(&d));
@@ -11350,7 +11353,7 @@ impl FolderView {
                                 .w(px(DL_BAR))
                                 .flex_shrink_0()
                                 .h(px(if cloud_mount { 24. } else { 14. }))
-                                .when(!cloud_mount, |bar| bar.bg(p.pressed).child(div().h_full().bg(bar_color).w(relative(frac))))
+                                .when(!cloud_mount, |bar| bar.bg(p.pressed).child(places::drive_bar_fill(bar_parts, false)))
                                 .when(cloud_mount, |bar| bar.text_color(p.text_secondary).child(t!("Bulut kotası için Google One’a bakın"))),
                         )
                         .child(sized(if !cloud_mount && d.total > 0 { format::size(d.total) } else { String::new() }))
@@ -11422,7 +11425,7 @@ impl FolderView {
                                             .w_full()
                                             .rounded_full()
                                             .bg(p.pressed)
-                                            .child(div().h_full().rounded_full().bg(bar_color).w(relative(frac))),
+                                            .child(places::drive_bar_fill(bar_parts, true)),
                                     ))
                                     // free of total, and how full in per cent at the right (a Discord request: the card had room for it)
                                     .child(

@@ -1341,6 +1341,10 @@ pub struct Settings {
     pub external_drive_color: String,
     /// The same for the PC's own disks (not network drives or discs); empty: the usual colours.
     pub internal_drive_color: String,
+    /// From how many per cent full on a drive's usage bar is yellow, and from how many it is red: only the part of the bar past that
+    /// point, the rest keeps the drive's colour. 0: never.
+    pub drive_bar_yellow_from: u8,
+    pub drive_bar_red_from: u8,
     /// A light wash of the accent colour over parts of the window's top, each on its own switch (Settings › Appearance › Theme): the
     /// selected tab, the address bar and the command bar. All off. A user asked on 2026-12-14 for "accent colour in the header or a
     /// few other elements of the UI", with a switch for each; the whole tab row in the accent was tried and found too much.
@@ -2491,6 +2495,8 @@ impl Default for Settings {
             accent_color: String::new(),
             external_drive_color: String::new(),
             internal_drive_color: String::new(),
+            drive_bar_yellow_from: 80,
+            drive_bar_red_from: 90,
             accent_active_tab: false,
             accent_address_bar: false,
             accent_commandbar: false,

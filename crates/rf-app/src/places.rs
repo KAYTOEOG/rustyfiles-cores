@@ -1271,9 +1271,42 @@ pub fn drive_bar_color(set: &str, used: f32, accent: gpui_kit::Hsla, danger: gpu
     drive_color(set, if used > 0.9 { danger } else { accent })
 }
 
+const BAR_YELLOW: u32 = 0xFFC83D;
+const BAR_RED: u32 = 0xE81123;
+
+/// The parts of a usage bar from the left, each as (its share of the whole bar, its colour): the drive's colour up to `yellow` per
+/// cent, yellow up to `red` per cent, red after it. Only the filled part, `used` (0 to 1), is divided; 0 switches a step off. With no
+/// red step the bar is as it was without the steps (`drive_bar_color`). Pure.
+pub fn drive_bar_parts(set: &str, used: f32, yellow: u8, red: u8, accent: gpui_kit::Hsla, danger: gpui_kit::Hsla) -> Vec<(f32, gpui_kit::Hsla)> {
+    let used = used.clamp(0.0, 1.0);
+    let from = |at: u8| if at == 0 { used } else { (f32::from(at) / 100.0).min(used) };
+    let red_at = from(red);
+    let yellow_at = from(yellow).min(red_at);
+    let base = if yellow == 0 && red == 0 { drive_bar_color(set, used, accent, danger) } else { drive_color(set, accent) };
+    [(yellow_at, base), (red_at - yellow_at, gpui_kit::rgb(BAR_YELLOW).into()), (used - red_at, gpui_kit::rgb(BAR_RED).into())]
+        .into_iter()
+        .filter(|(share, _)| *share > 0.0)
+        .collect()
+}
+
+/// The filled part of a usage bar, to be put in the bar's own box; `round`: with round ends, as the box has.
+pub fn drive_bar_fill(parts: Vec<(f32, gpui_kit::Hsla)>, round: bool) -> gpui_kit::Div {
+    use gpui_kit::prelude::*;
+    let last = parts.len().saturating_sub(1);
+    gpui_kit::div().flex().size_full().children(parts.into_iter().enumerate().map(move |(i, (share, color))| {
+        gpui_kit::div()
+            .h_full()
+            .flex_shrink_0()
+            .w(gpui_kit::relative(share))
+            .bg(color)
+            .when(round && i == 0, |d| d.rounded_l_full())
+            .when(round && i == last, |d| d.rounded_r_full())
+    }))
+}
+
 #[cfg(test)]
 mod drive_color_tests {
-    use super::{drive_bar_color, drive_color_set};
+    use super::{BAR_RED, BAR_YELLOW, drive_bar_color, drive_bar_parts, drive_color_set};
     use rf_win::{Drive, DriveKind};
 
     #[test]
@@ -1291,6 +1324,25 @@ mod drive_color_tests {
         assert_eq!(drive_bar_color("", 0.5, accent, danger), accent);
         assert_eq!(drive_bar_color("", 0.95, accent, danger), danger);
         assert_eq!(drive_bar_color("laranja", 0.5, accent, danger), accent);
+    }
+
+    #[test]
+    fn a_full_drive_ends_in_yellow_and_then_red() {
+        let c = |v: u32| -> gpui_kit::Hsla { gpui_kit::rgb(v).into() };
+        let (accent, danger, own) = (c(0x0078D4), c(0xC42B1C), c(0x00CC6A));
+        let parts = |used, yellow, red| {
+            drive_bar_parts("#00CC6A", used, yellow, red, accent, danger).into_iter().map(|(w, c)| ((w * 100.0).round() as i32, c)).collect::<Vec<_>>()
+        };
+        assert_eq!(parts(0.5, 80, 90), [(50, own)]);
+        assert_eq!(parts(0.85, 80, 90), [(80, own), (5, c(BAR_YELLOW))]);
+        assert_eq!(parts(0.97, 80, 90), [(80, own), (10, c(BAR_YELLOW)), (7, c(BAR_RED))]);
+        assert_eq!(parts(0.97, 0, 90), [(90, own), (7, c(BAR_RED))]);
+        assert_eq!(parts(0.97, 80, 0), [(80, own), (17, c(BAR_YELLOW))]);
+        // red before yellow: no yellow
+        assert_eq!(parts(0.97, 90, 70), [(70, own), (27, c(BAR_RED))]);
+        assert_eq!(parts(0.97, 0, 0), [(97, own)]);
+        assert!(parts(0.0, 80, 90).is_empty());
+        assert_eq!(drive_bar_parts("", 0.95, 0, 0, accent, danger), [(0.95, danger)]);
     }
 }
 
