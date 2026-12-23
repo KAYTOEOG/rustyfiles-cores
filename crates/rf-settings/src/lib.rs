@@ -2099,6 +2099,9 @@ pub struct Settings {
     pub dock_start_main_only: bool,
     /// A button beside the Start logo that opens Windows' Task View: the windows and the virtual desktops (off).
     pub dock_task_view: bool,
+    /// What is playing (a video in the browser, a music program) in the right island, with previous, play / pause and next, while a
+    /// program has a media session (on).
+    pub dock_media: bool,
     /// Published calendar addresses (iCal: Google Calendar's "secret address in iCal format", Outlook's or Apple's published link),
     /// one per line: their events are shown together in the Dock's calendar, read-only (empty: none, and nothing is fetched). Secrets:
     /// never logged.
@@ -2803,6 +2806,7 @@ impl Default for Settings {
             dock_autohide_slide: false,
             dock_start_main_only: false,
             dock_task_view: false,
+            dock_media: true,
             dock_calendar_url: String::new(),
             dock_reveal_delay: 0,
             dock_opaque: false,

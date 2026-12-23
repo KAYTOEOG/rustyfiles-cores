@@ -387,6 +387,21 @@ pub fn right_width_for(lines: &ClockLines, buttons: usize) -> f32 {
 pub const SHOW_DESKTOP_W: f32 = 10.0;
 pub const SHOW_DESKTOP_EXTRA: f32 = RIGHT_GAP + SHOW_DESKTOP_W;
 
+/// What is playing, between the tray strip and the island's own buttons (`RightIsland::media_row`): the room of its name, and a
+/// button's side.
+pub const MEDIA_NAME_W: f32 = 124.0;
+pub const MEDIA_BUTTON: f32 = 28.0;
+
+/// What the playing media takes of the island's length, with the separator and its gaps after it. The name keeps its room whatever it
+/// says, so that the island does not change its width with every song; on a vertical dock there is no name. Pure.
+pub fn media_block(shown: bool, vertical: bool) -> f32 {
+    if !shown {
+        return 0.0;
+    }
+    let name = if vertical { 0.0 } else { MEDIA_NAME_W + RIGHT_GAP };
+    name + 3.0 * MEDIA_BUTTON + RIGHT_SEP_GAP + SEPARATOR_WIDTH + RIGHT_SEP_GAP
+}
+
 /// What `buttons` of the island's own buttons take, with the separator and its gaps after them. Nothing for none.
 pub fn status_block(buttons: usize) -> f32 {
     if buttons == 0 { 0.0 } else { buttons as f32 * BUTTON + (buttons - 1) as f32 * RIGHT_GAP + RIGHT_SEP_GAP + SEPARATOR_WIDTH + RIGHT_SEP_GAP }

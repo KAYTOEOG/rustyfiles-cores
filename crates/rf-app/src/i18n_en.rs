@@ -2301,6 +2301,11 @@ pub const EN: &[(&str, &str)] = &[
     ("Tüm dosyalar", "All files"),
     ("Vurgu rengi", "Accent color"),
     ("Görev Görünümü düğmesi", "Task View button"),
+    ("Dock'ta çalan medya", "Playing media in the Dock"),
+    (
+        "Bir video ya da müzik çalarken sağ adada, tepsi simgelerinin yanında adı ile önceki, oynat/duraklat ve sonraki düğmeleri durur. Ada tıklamak denetim merkezini açar.",
+        "While a video or music plays, the right island shows its name beside the tray icons, with previous, play/pause and next buttons. A click on the name opens the control centre.",
+    ),
     (
         "Başlat logosunun yanında Windows'un Görev Görünümü'nü (açık pencereler ve sanal masaüstleri) açan bir düğme durur. Bir daha tıklamak kapatır.",
         "A button beside the Start logo opens Windows' Task View: the open windows and the virtual desktops. Another click closes it.",

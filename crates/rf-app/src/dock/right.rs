@@ -23,6 +23,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use futures::StreamExt as _;
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -32,6 +33,7 @@ use rf_win::dock::monitors::Content;
 use rf_win::dock::panel as geo;
 use rf_win::dock::status_order::{self, Status};
 use rf_win::dock::tray_strip::{self as ts, PointerButton, Press, Step};
+use rf_win::sysstatus::media::{self, Media, MediaSession, Transport};
 
 use super::backdrop::IslandGlass;
 use super::host::{Kind, MonId};
@@ -69,6 +71,9 @@ pub struct RightIsland {
     ime_icons: std::collections::HashMap<String, Option<std::sync::Arc<RenderImage>>>,
     /// A part of a wheel notch turned over the volume symbol and not used yet (a touchpad turns in small parts).
     vol_rest: f32,
+    /// What is playing (`dock_media`): the follower with the task that brings its news, and the session shown. The primary monitor's.
+    media: Option<(Media, Task<()>)>,
+    playing: Option<MediaSession>,
 }
 
 /// A button held on one of the island's own buttons, from the press to the release.
@@ -160,9 +165,10 @@ impl RightIsland {
             })
             .detach();
         }
-        let mut island = RightIsland { glass, mon, content, lines, seconds: clock_seconds_on(cx), clock_task: None, reported, tray_extra: 0.0, focus: None, drives_read: false, status_press: None, lang: Default::default(), vol_rest: 0.0, tip_on: None, ime_icons: Default::default() };
+        let mut island = RightIsland { glass, mon, content, lines, seconds: clock_seconds_on(cx), clock_task: None, reported, tray_extra: 0.0, focus: None, drives_read: false, status_press: None, lang: Default::default(), vol_rest: 0.0, tip_on: None, ime_icons: Default::default(), media: None, playing: None };
         cx.observe_global::<super::sysstate::SysState>(|_, cx| cx.notify()).detach();
         island.start_clock(cx);
+        island.follow_media(cx);
         island
     }
 
@@ -183,6 +189,7 @@ impl RightIsland {
 
     /// The settings were read again: the seconds or the date may have been switched on or off.
     pub fn clock_setting_changed(&mut self, cx: &mut Context<Self>) {
+        self.follow_media(cx);
         let seconds = clock_seconds_on(cx);
         if seconds != self.seconds {
             self.seconds = seconds;
@@ -190,6 +197,131 @@ impl RightIsland {
         }
         // (the lines are read again either way: the date's switch needs no new timer, and lines that did not change draw nothing)
         self.refresh_clock(cx);
+    }
+
+    /// Follows the system's media session while the setting is on; off, the follower and what it showed go.
+    fn follow_media(&mut self, cx: &mut Context<Self>) {
+        let on = self.mon.is_home() && cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_media);
+        if on == self.media.is_some() {
+            return;
+        }
+        if !on {
+            self.media = None;
+            self.playing = None;
+            self.drives_changed(cx);
+            return;
+        }
+        let (tx, mut rx) = futures::channel::mpsc::unbounded::<Option<MediaSession>>();
+        let follower = media::subscribe(move |s| {
+            let _ = tx.unbounded_send(s.session.clone());
+        });
+        let news = cx.spawn(async move |this, cx| {
+            while let Some(now) = rx.next().await {
+                if this.update(cx, |me, cx| me.set_playing(now, cx)).is_err() {
+                    break;
+                }
+            }
+        });
+        self.media = Some((follower, news));
+    }
+
+    /// Another track, or play turned to pause: the row follows; the first one and the end of the last also change the island's width.
+    fn set_playing(&mut self, now: Option<MediaSession>, cx: &mut Context<Self>) {
+        // (the cover is not drawn here: only the control centre's card has one)
+        let now = now.map(|s| MediaSession { artwork: None, ..s });
+        if now != self.playing {
+            self.playing = now;
+            self.drives_changed(cx);
+        }
+    }
+
+    /// What the playing media takes of the island's length (dock units; 0 while nothing has a media session).
+    fn media_extra(&self, cx: &App) -> f32 {
+        plan::media_block(self.playing.is_some(), super::host::vertical(cx))
+    }
+
+    /// The media row's box without its separator, dock units from the glass's top left corner.
+    fn media_box(&self, cx: &App) -> Option<[f32; 4]> {
+        let extra = self.media_extra(cx);
+        let length = extra - 2.0 * plan::RIGHT_SEP_GAP - rf_win::dock::layout::SEPARATOR_WIDTH;
+        (extra > 0.0).then(|| [plan::SIDE_PAD + self.tray_extra, (rf_win::dock::layout::SIDE_HEIGHT - plan::BUTTON) / 2.0, length, plan::BUTTON])
+    }
+
+    /// The media row stands between the tray strip (its first `cells` boxes) and the island's own buttons: what follows is further on.
+    fn after_media(&self, mut controls: Vec<[f32; 4]>, cells: usize, cx: &App) -> Vec<[f32; 4]> {
+        let extra = self.media_extra(cx);
+        for b in controls.iter_mut().skip(cells) {
+            b[0] += extra;
+        }
+        controls
+    }
+
+    /// The two lines of the row: the title and the artist, with the program's name for the one that is missing.
+    fn media_lines(s: &MediaSession) -> (String, String) {
+        if s.title.trim().is_empty() {
+            (s.app.clone(), String::new())
+        } else {
+            (s.title.clone(), if s.artist.trim().is_empty() { s.app.clone() } else { s.artist.clone() })
+        }
+    }
+
+    /// What is playing, with its three buttons and the separator after them. A click on the name opens the control centre, whose card
+    /// has the cover and where the track is.
+    fn media_row(&self, pal: Palette, k: f32, vertical: bool, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let s = self.playing.as_ref()?;
+        let (hover, pressed) = (pal.hover_fill().hsla(), pal.press_plate().hsla());
+        let (title, artist) = Self::media_lines(s);
+        let name = div()
+            .id("dock-media-name")
+            .w(px(plan::MEDIA_NAME_W * k))
+            .h(px(plan::BUTTON * k))
+            .mr(px(plan::RIGHT_GAP * k))
+            .px(px(6. * k))
+            .flex()
+            .flex_col()
+            .justify_center()
+            .overflow_hidden()
+            .rounded(px(8. * k))
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(pressed))
+            .child(div().w_full().truncate().text_size(px(12. * k)).line_height(px(15. * k)).child(SharedString::from(title)))
+            .when(!artist.is_empty(), |d| d.child(div().w_full().truncate().text_size(px(11. * k)).line_height(px(13. * k)).text_color(pal.text_secondary().hsla()).child(SharedString::from(artist))))
+            .on_click(|_, _, cx| open_controls(cx));
+        let button = |id: &'static str, icon: L, on: bool, t: Transport, cx: &mut Context<Self>| {
+            let color = if on { pal.text().hsla() } else { pal.text_secondary().hsla().opacity(0.45) };
+            div()
+                .id(id)
+                .size(px(plan::MEDIA_BUTTON * k))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(8. * k))
+                .when(on, |d| {
+                    d.cursor_pointer().hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed)).on_click(cx.listener(move |me, _, _, _| {
+                        if let Some((m, _)) = &me.media {
+                            m.transport(t);
+                        }
+                    }))
+                })
+                .child(Icon::new(icon).size(px(16. * k)).text_color(color))
+        };
+        let row = h_flex()
+            .id("dock-media")
+            .flex_shrink_0()
+            .items_center()
+            .when(vertical, |d| d.flex_col())
+            .on_hover(cx.listener(|me, on: &bool, _, cx| me.own_hover(OwnTip::Media, *on, cx)))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| super::tray_tip::press(cx))
+            .when(!vertical, |d| d.child(name))
+            .child(button("dock-media-prev", L::SkipBack, s.can_previous, Transport::Previous, cx))
+            .child(button("dock-media-play", if s.playing { L::Pause } else { L::Play }, s.can_toggle, Transport::PlayPause, cx))
+            .child(button("dock-media-next", L::SkipForward, s.can_next, Transport::Next, cx));
+        let (gap, thin, long) = (px(plan::RIGHT_SEP_GAP * k), px(rf_win::dock::layout::SEPARATOR_WIDTH * k), px(plan::RIGHT_SEP_HEIGHT * k));
+        let line = div().flex_shrink_0().bg(pal.separator().hsla());
+        let line = if vertical { line.my(gap).h(thin).w(long) } else { line.mx(gap).w(thin).h(long) };
+        Some(h_flex().flex_shrink_0().items_center().when(vertical, |d| d.flex_col()).child(row).child(line).into_any_element())
     }
 
     /// The input language was read: the button follows it. A reading without a window in front keeps the name that was shown.
@@ -327,7 +459,7 @@ impl RightIsland {
         let glass = rf_win::dock::layout::edge_axes(super::host::current_glass_rect_on(self.mon, Kind::Right, cx)?, super::host::dock_edge(cx));
         let unit = super::host::side_unit_on(self.mon, cx)?;
         let u = |v: f32| rf_win::dock::layout::px(v, unit);
-        Some((glass.left + u(plan::SIDE_PAD + self.tray_extra), u(plan::BUTTON + plan::RIGHT_GAP), u(plan::BUTTON), glass))
+        Some((glass.left + u(plan::SIDE_PAD + self.tray_extra + self.media_extra(cx)), u(plan::BUTTON + plan::RIGHT_GAP), u(plan::BUTTON), glass))
     }
 
     /// Where the pointer at `cursor` would put a dragged button: `None` when it is away from the island (more than the island's
@@ -430,10 +562,10 @@ impl RightIsland {
             let status = plan::status_block(buttons);
             // (the clock's length along the edge is its packed lines' height, never less than the horizontal block's, issue 1932)
             let clock = plan::vertical_height(&self.lines, plan::vertical_room(super::host::side_height_on(self.mon, cx))).max(plan::CLOCK_H);
-            return 2.0 * plan::SIDE_PAD + status + clock + self.tray_extra + if self.content.bell { plan::RIGHT_GAP + plan::BUTTON } else { 0.0 } + if self.mon.is_home() && show_desktop_on(cx) { plan::SHOW_DESKTOP_EXTRA } else { 0.0 };
+            return 2.0 * plan::SIDE_PAD + status + clock + self.tray_extra + self.media_extra(cx) + if self.content.bell { plan::RIGHT_GAP + plan::BUTTON } else { 0.0 } + if self.mon.is_home() && show_desktop_on(cx) { plan::SHOW_DESKTOP_EXTRA } else { 0.0 };
         }
         if self.mon.is_home() {
-            plan::right_width_for(&self.lines, self.status_buttons(cx).len()) + self.tray_extra + if show_desktop_on(cx) { plan::SHOW_DESKTOP_EXTRA } else { 0.0 }
+            plan::right_width_for(&self.lines, self.status_buttons(cx).len()) + self.tray_extra + self.media_extra(cx) + if show_desktop_on(cx) { plan::SHOW_DESKTOP_EXTRA } else { 0.0 }
         } else {
             plan::right_width_secondary(plan::clock_width(&self.lines), self.content.bell)
         }
@@ -580,6 +712,13 @@ impl RightIsland {
         let point = ((f32::from(at.x) - ml) / k, (f32::from(at.y) - mt) / k);
         let point = if super::host::vertical(cx) { (point.1, point.0) } else { point };
         let (width, height) = (self.wanted_width(cx), super::host::side_height_on(self.mon, cx));
+        // (the playing media has its own clicks: neither the glass's menu nor its double click)
+        if let Some(b) = self.media_box(cx) {
+            let down = (height - rf_win::dock::layout::SIDE_HEIGHT) / 2.0;
+            if point.0 >= b[0] && point.0 < b[0] + b[2] && point.1 >= b[1] + down && point.1 < b[1] + down + b[3] {
+                return None;
+            }
+        }
         let controls = self.controls(cx);
         if super::empty::side_is_empty(width, height, &controls, point) {
             return Some(Spot::Glass);
@@ -600,7 +739,9 @@ impl RightIsland {
     fn controls(&self, cx: &App) -> Vec<[f32; 4]> {
         let clock_width = if super::host::vertical(cx) { self.vertical_clock_h(cx) } else { plan::clock_width(&self.lines) };
         if self.mon.is_home() {
-            let mut c = super::empty::right_controls(clock_width, super::tray_strip::shape(cx), self.tray_extra, self.status_buttons(cx).len());
+            let shape = super::tray_strip::shape(cx);
+            let cells = shape.map_or(0, |s| s.visible + usize::from(s.chevron));
+            let mut c = self.after_media(super::empty::right_controls(clock_width, shape, self.tray_extra, self.status_buttons(cx).len()), cells, cx);
             // the "Show desktop" strip after the bell (the last box), the island's full height
             if show_desktop_on(cx)
                 && let Some(bell) = c.last().copied()
@@ -642,7 +783,7 @@ impl RightIsland {
         let (controls, first_button) = if self.mon.is_home() {
             let shape = super::tray_strip::shape(cx);
             let cells = shape.map_or(0, |s| s.visible + usize::from(s.chevron));
-            (super::empty::right_controls(clock_w, shape, self.tray_extra, self.status_buttons(cx).len()), cells)
+            (self.after_media(super::empty::right_controls(clock_w, shape, self.tray_extra, self.status_buttons(cx).len()), cells, cx), cells)
         } else {
             (super::empty::right_controls_secondary(clock_w, self.content.bell), 0)
         };
@@ -665,11 +806,17 @@ impl RightIsland {
                     _ => super::status_card::name(s).to_string(),
                 },
             ),
+            // (its whole name: the island shows the beginning of a long one)
+            OwnTip::Media => {
+                let (title, artist) = Self::media_lines(self.playing.as_ref()?);
+                (usize::MAX, if artist.is_empty() { title } else { format!("{title}\n{artist}") })
+            }
             OwnTip::Clock => (clock_ix, rf_win::dock::clock::long_date().unwrap_or_else(|| self.lines.date.clone())),
             OwnTip::Bell => (clock_ix + 1, crate::t!("Bildirimler").to_string()),
             OwnTip::ShowDesktop => (clock_ix + 2, crate::t!("Masaüstünü göster").to_string()),
         };
         let b = match (which, controls.get(ix).copied()) {
+            (OwnTip::Media, _) => self.media_box(cx)?,
             (_, Some(b)) => b,
             // (the "Show desktop" strip is not among the controls: it stands after the bell, the island's full height)
             (OwnTip::ShowDesktop, None) => {
@@ -928,6 +1075,7 @@ enum OwnTip {
     Clock,
     Bell,
     ShowDesktop,
+    Media,
 }
 
 impl OwnTip {
@@ -938,6 +1086,7 @@ impl OwnTip {
             OwnTip::Clock => 1,
             OwnTip::Bell => 2,
             OwnTip::ShowDesktop => 3,
+            OwnTip::Media => 0x80,
         };
         u64::MAX - 0x100 - n
     }
@@ -1244,6 +1393,9 @@ impl Render for RightIsland {
         // the other programs' tray icons, with a thin separator after them (nothing at all without a tray source); the primary monitor's
         let tray = if home { super::tray_strip::strip_element(pal, cx) } else { None };
 
+        // what is playing, between them and the island's own buttons
+        let media = self.media_row(pal, k, vertical, cx);
+
         // (keys are listened to, and focus tracked, only while a strip is drawn)
         let focus = tray.is_some().then(|| self.focus.get_or_insert_with(|| cx.focus_handle()).clone());
         // the New Year's snow on the island's glass (seasonal.rs; the box is exactly the glass), none while the merged bar has it
@@ -1270,6 +1422,7 @@ impl Render for RightIsland {
                 .when(!vertical, |d| d.px(px(plan::SIDE_PAD * k))).when(vertical, |d| d.flex_col().py(px(plan::SIDE_PAD * k)))
                 .items_center()
                 .children(tray)
+                .children(media)
                 // the island's own buttons (`status_row` above), then the separator
                 .children(status_row)
                 .when(!buttons.is_empty(), |d| {
