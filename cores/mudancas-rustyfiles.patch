@@ -1345,10 +1345,19 @@ index dbffa60..02195c2 100644
      (Sub::Integration, &["catch_explorer_windows", "dialog_windows_apps", "picker_see_through", "picker_sidebar_rail"]),
      (Sub::LookWindow, &["directlook_enabled", "look_pictures_open", "space_quicklook"]),
 diff --git a/crates/rf-app/src/settings_view.rs b/crates/rf-app/src/settings_view.rs
-index f4bfb97..72fdd08 100644
+index f4bfb97..ce78ec9 100644
 --- a/crates/rf-app/src/settings_view.rs
 +++ b/crates/rf-app/src/settings_view.rs
-@@ -3067,6 +3067,95 @@ fn accent_card(p: &Palette, s: &Settings) -> AnyElement {
+@@ -1207,6 +1207,8 @@ fn toolbar_icon_of(key: &str) -> L {
+         "share" => L::Share2,
+         "ferry" => L::Send,
+         "delete" => L::Trash,
++        "rotateleft" => L::RotateCcwSquare,
++        "rotateright" => L::RotateCwSquare,
+         "props" => L::Wrench,
+         "edit" => L::FilePen,
+         "terminal" => L::SquareTerminal,
+@@ -3067,6 +3069,95 @@ fn accent_card(p: &Palette, s: &Settings) -> AnyElement {
      )
  }
  
@@ -1444,7 +1453,7 @@ index f4bfb97..72fdd08 100644
  fn backdrop_card(p: &Palette, s: &Settings) -> AnyElement {
      // On a Windows without materials (before Windows 11 22H2, issue 24) the windows are "Solid" whatever was chosen, and that is the
      // one choice shown: a list of four materials that all look the same would be a lie.
-@@ -3684,6 +3773,10 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
+@@ -3684,6 +3775,10 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
              ),
          )),
          (ag(AppearanceGroup::Theme), accent_card(p, s)),
@@ -1455,6 +1464,24 @@ index f4bfb97..72fdd08 100644
          (ag(AppearanceGroup::Tabs), card(
              p,
              L::AppWindow,
+@@ -4346,7 +4441,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
+         move || {
+             use crate::toolbar_layout::{Look, SEP};
+             // (key, id, label, off unless asked for)
+-            const BUTTONS: [(&str, &str, &str, bool); 32] = [
++            const BUTTONS: [(&str, &str, &str, bool); 34] = [
+                 ("new", "tb-new", "Yeni", false),
+                 ("newfolder", "tb-newfolder", "Yeni klasör", true),
+                 ("cut", "tb-cut", "Kes", false),
+@@ -4356,6 +4451,8 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
+                 ("share", "tb-share", "Paylaş", false),
+                 ("ferry", "tb-ferry", "Ferry ile gönder", true),
+                 ("delete", "tb-delete", "Sil", false),
++                ("rotateleft", "tb-rotateleft", "Sola döndür", false),
++                ("rotateright", "tb-rotateright", "Sağa döndür", false),
+                 ("props", "tb-props", "Özellikler", false),
+                 ("edit", "tb-edit", "Metin düzenleyicide düzenle", true),
+                 ("terminal", "tb-terminal", "Terminalde aç", true),
 diff --git a/crates/rf-app/src/sidebar_tree.rs b/crates/rf-app/src/sidebar_tree.rs
 index 53ea669..b407378 100644
 --- a/crates/rf-app/src/sidebar_tree.rs
@@ -1502,8 +1529,31 @@ index 324c221..7add6c9 100644
          let fill = glass_watch::dock_panel_fill(self.dark, self.popup.as_ref().is_none_or(|g| g.fallback()));
          let current = self.state.read(cx).model.mode();
          let (hover, pressed) = (look.pal.hover_fill().hsla(), look.pal.pressed_fill().hsla());
+diff --git a/crates/rf-app/src/toolbar_layout.rs b/crates/rf-app/src/toolbar_layout.rs
+index 848adae..8034537 100644
+--- a/crates/rf-app/src/toolbar_layout.rs
++++ b/crates/rf-app/src/toolbar_layout.rs
+@@ -20,14 +20,14 @@ pub const GAP: &str = "gap";
+ 
+ /// The left group in the ordinary look, as it always stood.
+ /// (the three selection commands, issue 406, and the View menu's switches, issue 405, are off unless asked for, as Undo and Redo)
+-pub const DEFAULT: [&str; 28] = [
+-    "new", "newfolder", SEP, "cut", "copy", "paste", "rename", "share", "ferry", "delete", "props", "edit", "terminal", "terminaladmin", "hidden", "extensions", "dual", "shelf", "refresh",
++pub const DEFAULT: [&str; 30] = [
++    "new", "newfolder", SEP, "cut", "copy", "paste", "rename", "share", "ferry", "delete", "rotateleft", "rotateright", "props", "edit", "terminal", "terminaladmin", "hidden", "extensions", "dual", "shelf", "refresh",
+     "undo", "redo", "selectall", "selectnone", "invertsel", "selectsame", "compress", "extract", "more",
+ ];
+ 
+ /// The left group in the Windows File Explorer look (Sort and View stand in it there, Properties at its end).
+-pub const DEFAULT_EXPLORER: [&str; 31] = [
+-    "new", "newfolder", SEP, "cut", "copy", "paste", "rename", "share", "ferry", "delete", "edit", "terminal", "terminaladmin", "hidden", "extensions", "dual", "shelf", "refresh", "undo",
++pub const DEFAULT_EXPLORER: [&str; 33] = [
++    "new", "newfolder", SEP, "cut", "copy", "paste", "rename", "share", "ferry", "delete", "rotateleft", "rotateright", "edit", "terminal", "terminaladmin", "hidden", "extensions", "dual", "shelf", "refresh", "undo",
+     "redo", "selectall", "selectnone", "invertsel", "selectsame", "compress", "extract", SEP, "sort", "view", "more", "props",
+ ];
+ 
 diff --git a/crates/rf-app/src/workspace.rs b/crates/rf-app/src/workspace.rs
-index 08a4a45..563c147 100644
+index 08a4a45..221bc78 100644
 --- a/crates/rf-app/src/workspace.rs
 +++ b/crates/rf-app/src/workspace.rs
 @@ -1104,18 +1104,18 @@ pub(crate) fn save_closed_placement(id: WindowId, cx: &mut App) {
@@ -1546,7 +1596,33 @@ index 08a4a45..563c147 100644
              // another window may have dragged the preview pane's height
              this.sync_preview_height(cx);
              let s = cx.global::<crate::settings::Settings>();
-@@ -8883,6 +8883,10 @@ impl Workspace {
+@@ -7523,6 +7523,12 @@ impl Workspace {
+             && sel <= 200
+             && cx.global::<crate::settings::Settings>().toolbar_extra.iter().any(|k| k == "extract")
+             && tab.selection_paths().iter().all(|p| rf_archive::is_supported(p));
++        // Rotate left / right stand on the bar while only pictures are selected, as in Explorer (the same test as the right-click menu's)
++        let pictures_sel = has_sel
++            && in_folder
++            && !in_archive
++            && sel <= 200
++            && tab.selection_paths().iter().all(|p| rf_win::rotate::can_rotate(p) && crate::archive_view::split(p).is_none());
+         // a phone's folder takes a cut, a delete and a paste through Windows' engine (issue 221); its items are not renamed here
+         let in_shell = matches!(tab.location(), Location::Shell { .. });
+         let can_organize = can_sort_or_filter(tab.location());
+@@ -7700,6 +7706,12 @@ impl Workspace {
+                 "delete" => on("delete").then(|| {
+                     cmd("cb-delete", L::Trash, "Sil  (Del)", writable_sel, look("delete"), cx, |this, w, cx| this.with_tab(cx, |v, cx| v.delete_selected(false, w, cx))).into_any_element()
+                 }),
++                "rotateleft" => (on("rotateleft") && pictures_sel).then(|| {
++                    cmd("cb-rotateleft", L::RotateCcwSquare, "Sola döndür", true, look("rotateleft"), cx, |this, w, cx| this.with_tab(cx, |v, cx| v.rotate_selection(false, w, cx))).into_any_element()
++                }),
++                "rotateright" => (on("rotateright") && pictures_sel).then(|| {
++                    cmd("cb-rotateright", L::RotateCwSquare, "Sağa döndür", true, look("rotateright"), cx, |this, w, cx| this.with_tab(cx, |v, cx| v.rotate_selection(true, w, cx))).into_any_element()
++                }),
+                 "props" => on("props").then(|| {
+                     cmd("cb-props", L::Wrench, "Özellikler  (Alt+Enter)", in_folder, look("props"), cx, |this, _, cx| {
+                         this.with_tab(cx, |v, cx| if v.selection_paths().is_empty() { v.folder_properties(cx) } else { v.properties(cx) })
+@@ -8883,6 +8895,10 @@ impl Workspace {
          let cur = self.active_tab().read(cx).location().clone();
          let places = self.places.read(cx);
          let pinned = places.pinned.clone();
@@ -1557,7 +1633,7 @@ index 08a4a45..563c147 100644
          // (a drive hidden from the sidebar only stays on Home: `hidden_places`, a discussion of 2026-11-30)
          let side_hidden = &cx.global::<crate::settings::Settings>().hidden_places;
          let drives: Vec<_> = places
-@@ -9020,7 +9024,7 @@ impl Workspace {
+@@ -9020,7 +9036,7 @@ impl Workspace {
          // (folded, there are no pins on screen: a folder dropped on the heading lights it up and is pinned at the end, as with none
          // pinned, and an open pinned folder is the tree's to show)
          let pinned = if pins_folded { Vec::new() } else { pinned };
@@ -1566,7 +1642,7 @@ index 08a4a45..563c147 100644
          let none_pinned = first_pin.is_none();
          head = head.child(
              div()
-@@ -9058,7 +9062,7 @@ impl Workspace {
+@@ -9058,7 +9074,7 @@ impl Workspace {
          };
          let bin_layout = sidebar_bin_layout(recycle_place, recycle_shown, self.hd_installed, hd_top);
          // the open folder is already a selected row of the sidebar (a pinned folder or a drive): the tree draws no second selection
@@ -1575,7 +1651,7 @@ index 08a4a45..563c147 100644
          let labels = {
              // a pin shows its own folder name or the name from desktop.ini and only a built in title is translated
              // (the cache only: the places reading filled it on a worker)
-@@ -9070,6 +9074,9 @@ impl Workspace {
+@@ -9070,6 +9086,9 @@ impl Workspace {
              if recycle_position == Some(i) {
                  head = head.children(recycle_item.take());
              }
@@ -1585,7 +1661,7 @@ index 08a4a45..563c147 100644
              let loc = Location::Path(f.path.clone());
              let active = cur == loc;
              let title = labels[i].clone();
-@@ -9262,6 +9269,14 @@ impl Workspace {
+@@ -9262,6 +9281,14 @@ impl Workspace {
              let loc = Location::Path(d.root.clone());
              let active = cur == loc;
              let frac = d.used_fraction();
@@ -1600,7 +1676,7 @@ index 08a4a45..563c147 100644
              // (the bar can be switched off, discussion 830; the numbers then stand alone under the name)
              let cloud_mount = crate::places::is_google_drive_mount(&d);
              let bar = if cloud_mount {
-@@ -9273,7 +9288,7 @@ impl Workspace {
+@@ -9273,7 +9300,7 @@ impl Workspace {
                      .w_full()
                      .rounded_full()
                      .bg(p.pressed)
@@ -1609,7 +1685,7 @@ index 08a4a45..563c147 100644
                  if !space_numbers {
                      return line.into_any_element();
                  }
-@@ -9287,7 +9302,7 @@ impl Workspace {
+@@ -9287,7 +9314,7 @@ impl Workspace {
              let row = self.sidebar_item(
                  ("sb-drive", i).into(),
                  places::drive_icon(&d),
