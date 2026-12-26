@@ -7523,6 +7523,12 @@ impl Workspace {
             && sel <= 200
             && cx.global::<crate::settings::Settings>().toolbar_extra.iter().any(|k| k == "extract")
             && tab.selection_paths().iter().all(|p| rf_archive::is_supported(p));
+        // Rotate left / right stand on the bar while only pictures are selected, as in Explorer (the same test as the right-click menu's)
+        let pictures_sel = has_sel
+            && in_folder
+            && !in_archive
+            && sel <= 200
+            && tab.selection_paths().iter().all(|p| rf_win::rotate::can_rotate(p) && crate::archive_view::split(p).is_none());
         // a phone's folder takes a cut, a delete and a paste through Windows' engine (issue 221); its items are not renamed here
         let in_shell = matches!(tab.location(), Location::Shell { .. });
         let can_organize = can_sort_or_filter(tab.location());
@@ -7699,6 +7705,12 @@ impl Workspace {
                 "ferry" => extra("ferry").then(|| drop("cb-ferry", L::Send, None, "Ferry ile gönder", ferry_sel, look("ferry"), cx, |_, _| crate::ctx_menu::BarMenu::Ferry).into_any_element()),
                 "delete" => on("delete").then(|| {
                     cmd("cb-delete", L::Trash, "Sil  (Del)", writable_sel, look("delete"), cx, |this, w, cx| this.with_tab(cx, |v, cx| v.delete_selected(false, w, cx))).into_any_element()
+                }),
+                "rotateleft" => (on("rotateleft") && pictures_sel).then(|| {
+                    cmd("cb-rotateleft", L::RotateCcwSquare, "Sola döndür", true, look("rotateleft"), cx, |this, w, cx| this.with_tab(cx, |v, cx| v.rotate_selection(false, w, cx))).into_any_element()
+                }),
+                "rotateright" => (on("rotateright") && pictures_sel).then(|| {
+                    cmd("cb-rotateright", L::RotateCwSquare, "Sağa döndür", true, look("rotateright"), cx, |this, w, cx| this.with_tab(cx, |v, cx| v.rotate_selection(true, w, cx))).into_any_element()
                 }),
                 "props" => on("props").then(|| {
                     cmd("cb-props", L::Wrench, "Özellikler  (Alt+Enter)", in_folder, look("props"), cx, |this, _, cx| {
